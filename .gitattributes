@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.pdf binary
+*.jpg binary
+*.png binary
+internal/pb/*.go linguist-generated
+sdk/node/messages.json linguist-generated
+sdk/python/onceenv_sdk/_messages.py linguist-generated
+notebook/** linguist-documentation

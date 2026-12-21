@@ -1,0 +1,15 @@
+/dist/
+/onceenv
+/onceenv.exe
+.env
+.env.*
+!.env.example
+/onceenv-server
+/.onceenv-test.*
+/notebook/*.aux
+/notebook/*.log
+/onceenv-agent
+node_modules/
+__pycache__/
+
+.DS_Store
