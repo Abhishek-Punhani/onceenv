@@ -1,0 +1,53 @@
+// What an SDK says to the onceenv program that it starts, over stdin and stdout.
+// Each message has its length in front, as a varint. The program does all of the
+// cryptography, so that there is one implementation to review.
+syntax = "proto3";
+
+package onceenv.v1;
+
+option go_package = "github.com/Abhishek-Punhani/onceenv/internal/pb";
+
+message SdkRequest {
+  oneof kind {
+    LoadRequest load = 1;
+    WatchRequest watch = 2;
+  }
+}
+
+// Ask once. One SdkResponse follows, then the program ends.
+message LoadRequest {
+  SdkOptions options = 1;
+}
+
+// Keep asking. An SdkResponse follows now and after every change, until stdin
+// is closed.
+message WatchRequest {
+  SdkOptions options = 1;
+}
+
+message SdkOptions {
+  string connect = 1; // "" (what the token says), "https", "grpc://host:port" or "wire://host:port"
+  string cache_dir = 2;
+  uint32 cache_max_age_seconds = 3; // 0 means one day
+  uint32 timeout_seconds = 4; // 0 means 30
+}
+
+message SdkResponse {
+  oneof kind {
+    Values values = 1;
+    SdkError error = 2;
+    string warning = 3;
+  }
+}
+
+message Values {
+  map<string, string> values = 1;
+  map<string, uint32> versions = 2;
+  int64 head = 3;
+  uint32 cached_seconds = 4; // age of the cached copy, or 0
+}
+
+message SdkError {
+  string message = 1;
+  bool retryable = 2;
+}

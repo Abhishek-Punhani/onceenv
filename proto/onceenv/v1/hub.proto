@@ -1,0 +1,122 @@
+// What clusters, programs and people say to a onceenv hub.
+//
+// The same messages travel in three ways: gRPC, plain HTTPS, and the small wire
+// protocol described in PROTOCOL.md. None of the three is trusted. What counts is
+// signed by a laptop or an agent, and values are encrypted to their readers.
+syntax = "proto3";
+
+package onceenv.v1;
+
+option go_package = "github.com/Abhishek-Punhani/onceenv/internal/pb";
+
+service Hub {
+  // The client sends one Hello, then Reports and Pings.
+  rpc Sync(stream ClientMessage) returns (stream ServerMessage);
+}
+
+message ClientMessage {
+  oneof kind {
+    Hello hello = 1;
+    Report report = 2;
+    Ping ping = 3;
+  }
+}
+
+message ServerMessage {
+  oneof kind {
+    Changes changes = 1;
+    Ping ping = 2;
+    Error error = 3;
+  }
+}
+
+// Both signatures must verify.
+message Signature {
+  bytes ed25519 = 1;
+  bytes mldsa65 = 2;
+}
+
+message Hello {
+  bytes statement = 1; // a HelloStatement, as it was signed
+  Signature signature = 2;
+  string oidc_token = 3; // workload identity, if the team asks for one
+}
+
+message HelloStatement {
+  uint32 version = 1; // 1
+  string server = 2; // the hub's address, so that one hub cannot pass this on to another
+  string transport = 3; // "https", "grpc" or "wire"
+  string project = 4;
+  string member = 5;
+  int64 time = 6; // seconds since 1970
+  string nonce = 7; // 32 hex digits, used once
+  int64 have = 8; // last entry that the client has, or -1
+  string have_hash = 9;
+  bool want_reports = 10; // people only
+  bytes oidc_sha256 = 11;
+}
+
+// Everything after the entry that the client has.
+message Changes {
+  repeated Entry entries = 1;
+  map<string, bytes> blobs = 2; // SHA-256 of a ciphertext -> ciphertext
+  int64 head = 3;
+  string head_hash = 4;
+  repeated Report reports = 5;
+}
+
+message Entry {
+  string statement = 1; // the exact text that was signed
+  Signature signature = 2;
+}
+
+message Report {
+  string member = 1; // who signed it
+  bytes statement = 2; // a ReportStatement, as it was signed
+  Signature signature = 3;
+}
+
+message ReportStatement {
+  string project = 1;
+  string member = 2;
+  int64 time = 3; // milliseconds since 1970
+  int64 head = 4; // the last entry that the agent has accepted
+  string head_hash = 5;
+  repeated TargetStatus targets = 6;
+  string agent = 7; // version
+}
+
+message TargetStatus {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_APPLIED = 1;
+    STATE_WAITING = 2; // for other clusters to go first
+    STATE_FAILED = 3; // the old Kubernetes Secret stays
+  }
+  string name = 1;
+  State state = 2;
+  string detail = 3;
+  map<string, uint32> versions = 4; // key -> version in the Kubernetes Secret
+}
+
+message Ping {}
+
+message Error {
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    CODE_REFUSED = 1; // the hub does not say why
+    CODE_BUSY = 2; // try again later
+    CODE_HISTORY = 3; // the hub does not have the entry that the client has
+    CODE_INVALID = 4; // the message is not allowed here
+  }
+  Code code = 1;
+}
+
+// One HTTPS request: POST /v2/sync. The answer is Changes, after a wait if there
+// is nothing new.
+message Poll {
+  Hello hello = 1;
+  repeated Report reports = 2;
+  uint32 wait_seconds = 3;
+  map<string, int64> seen_reports = 4; // member -> time of the last report that the client has
+}
