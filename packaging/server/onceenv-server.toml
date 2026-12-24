@@ -1,0 +1,49 @@
+# onceenv-server. An unknown setting is an error, so a typo does not pass.
+
+# What clients use, scheme and host only. Every request is signed for this address.
+public_url = "https://secrets.example.com"
+data_dir = "/data"
+
+# Either this server does TLS ...
+listen = "0.0.0.0:8443"
+tls_cert = "/etc/onceenv/tls.crt"   # read again when it changes
+tls_key = "/etc/onceenv/tls.key"
+# ... or a proxy in front of it does.
+# listen = "0.0.0.0:8787"
+# behind_proxy = true
+# trusted_proxies = ["10.0.0.0/8"]  # needed with behind_proxy: whose X-Forwarded-For to believe
+
+# Two more ways for clusters and programs to connect, both optional. They need
+# tls_cert, and a load balancer must pass them through unopened. It must also keep the
+# caller's address, or all clusters share one limit. See PROTOCOL.md.
+# grpc_listen = "0.0.0.0:9443"
+# wire_listen = "0.0.0.0:9444"
+
+# Who may create projects: fingerprints from `onceenv id`. Empty means nobody.
+owners = []
+# anyone_can_create = false
+
+# data_dir gets two logs. access.jsonl records what members did and is never
+# deleted: rotate it yourself (copytruncate works). refused.jsonl stays below 16 MB.
+
+[limits]                            # these are the defaults
+file_bytes = 4194304                # removing people and machines works even over a limit
+changes = 600
+secrets = 200
+people = 25
+machines = 50
+requests_per_minute = 60            # for each member
+projects_per_owner = 20
+ip_requests_per_minute = 300
+projects = 1000
+
+# A larger allowance for one project:
+# [project_limits.<project ID>]
+# machines = 500
+
+# Platforms whose workload identities a machine may be tied to.
+# [[oidc]]
+# issuer = "https://token.actions.githubusercontent.com"
+# [[oidc]]
+# issuer = "https://kubernetes.default.svc.cluster.local"
+# jwks_file = "/etc/onceenv/cluster-jwks.json"   # kubectl get --raw /openid/v1/jwks
