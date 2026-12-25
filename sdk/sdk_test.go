@@ -126,10 +126,10 @@ func languages(t *testing.T) map[string][]string {
 	if py == "" {
 		py = "python3"
 	}
-	if exec.Command(py, "-c", "import google.protobuf").Run() == nil {
+	if exec.Command(py, "-c", "import google.protobuf as p; assert int(p.__version__.split('.')[0]) >= 5").Run() == nil {
 		out["python"] = []string{py, "-c", pythonApp}
 	} else {
-		missing("Python with the protobuf package (see ONCEENV_TEST_PYTHON)")
+		missing("Python with protobuf 5 or newer (see ONCEENV_TEST_PYTHON)")
 	}
 	if _, err := os.Stat("node/node_modules/protobufjs"); err == nil {
 		out["node"] = []string{"node", "-e", nodeApp}

@@ -480,7 +480,9 @@ func TestSessionsAreLimited(t *testing.T) {
 				}
 			})
 		}
-		time.Sleep(time.Second)
+		for end := time.Now().Add(20 * time.Second); refused.Load() < sessionsPerMember && time.Now().Before(end); {
+			time.Sleep(50 * time.Millisecond) // a slow computer needs a while to connect them all
+		}
 		if n := refused.Load(); n < sessionsPerMember {
 			t.Errorf("only %d of %d were refused", n, 3*sessionsPerMember)
 		}
