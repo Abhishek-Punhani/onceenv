@@ -1,0 +1,8 @@
+// The time to replay a log grows with the length of names and patterns, and with
+// how many patterns there are. Without limits, a small file could keep everyone
+// who checks it busy for hours.
+const (
+  maxKey      = 256
+  maxPatterns = 500 // in one grant
+  maxGrants   = 10  // of one member
+)

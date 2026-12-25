@@ -1,0 +1,8 @@
+	switch now {
+	case to:
+		return now, false, nil
+	case from:
+		return to, true, nil
+	}
+	return now, false, moved
+}

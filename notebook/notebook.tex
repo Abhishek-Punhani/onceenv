@@ -1,0 +1,34 @@
+% Build:  tectonic notebook.tex     (or upload this folder to Overleaf)
+\documentclass[11pt,a4paper,oneside]{report}
+\PassOptionsToPackage{hypertexnames=false}{hyperref}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,xcolor,booktabs,longtable,array,enumitem,listings,tikz}
+\usepackage[margin=25mm]{geometry}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+\usetikzlibrary{arrows.meta,positioning}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\emergencystretch=2em
+\definecolor{ink}{HTML}{0F6E56}\definecolor{pale}{HTML}{EEF7F3}\definecolor{warn}{HTML}{993C1D}\definecolor{warnpale}{HTML}{FAECE7}
+\lstdefinelanguage{Go}{
+  morekeywords={break,case,const,continue,default,defer,else,fallthrough,for,func,go,goto,if,import,interface,map,package,range,return,select,struct,switch,type,var,nil,true,false},
+  sensitive=true,morecomment=[l]{//},morecomment=[s]{/*}{*/},morestring=[b]",morestring=[b]',morestring=[b]`}
+\lstset{basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces=true,breaklines=true,breakatwhitespace=true,
+  showstringspaces=false,keywordstyle=\color{ink}\bfseries,commentstyle=\color{gray}\itshape,stringstyle=\color{warn},
+  frame=leftline,framerule=1.5pt,rulecolor=\color{ink},xleftmargin=10pt,aboveskip=8pt,belowskip=8pt}
+\newcommand{\gocode}[2]{\par\textit{\small #2}\lstinputlisting[language=Go]{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newtcolorbox{idea}[1]{colback=pale,colframe=ink,title={#1},fonttitle=\bfseries,sharp corners}
+\newtcolorbox{limit}[1]{colback=warnpale,colframe=warn,title={#1},fonttitle=\bfseries,sharp corners}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\title{onceenv: secrets, once\\[6pt]\large A notebook, one chapter per phase}
+\author{}\date{Phases 1 to 4, 25 December 2026}
+
+\begin{document}
+\maketitle
+\setcounter{tocdepth}{1}\tableofcontents
+\input{phase1}
+\input{phase2}
+\input{phase3}
+\input{phase4}
+\end{document}

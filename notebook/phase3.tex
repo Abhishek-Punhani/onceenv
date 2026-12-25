@@ -1,0 +1,233 @@
+\chapter{Phase 3: from one hub to many clusters}
+
+\section{What was built}
+You change a secret once on your laptop. Seconds later it is a normal Kubernetes Secret in every cluster you chose. The app in the cluster does not know that onceenv exists.
+
+\begin{center}
+\begin{tikzpicture}[s/.style={draw=ink,fill=pale,rounded corners=2pt,minimum height=12mm,text width=30mm,align=center,font=\small},>={Stealth},l/.style={font=\scriptsize}]
+\node[s](a)at(0,0){laptop\\\scriptsize locks and signs};\node[s,draw=warn,fill=warnpale](b)at(5.2,0){hub\\\scriptsize passes on, cannot read};
+\node[s](c)at(11,1.1){agent in cluster A\\\scriptsize checks and opens};\node[s](d)at(11,-1.1){agent in cluster B\\\scriptsize checks and opens};
+\draw[->](a)--node[l,above]{HTTPS}(b);\draw[<->](b)--node[l,above,sloped]{one of three}(c.west);\draw[<->](b)--node[l,below,sloped]{connections}(d.west);
+\end{tikzpicture}
+\end{center}
+
+\begin{center}
+\begin{tabular}{@{}L{50mm}L{100mm}@{}}
+\toprule
+Part & Job\\\midrule
+\code{internal/agent} & Runs in the cluster: opens values, writes Kubernetes Secrets, reports back\\
+\code{internal/team/target.go} & Says which key goes to which Secret in which cluster. Signed like everything else\\
+\code{internal/server/sync.go} & The hub's side of all three connections\\
+\code{internal/remote} & The other side, and the frames of our own protocol\\
+\code{proto/} & The messages, written once, for all languages\\
+\code{sdk/} & Python and Node; the Go one is \code{onceenv.go}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{The concepts}
+
+\subsection{Letter and postman}
+The most important idea of this chapter: \textbf{the protection is in the letter, not in the postman.} A value is locked on the laptop, for one cluster. The change is signed on the laptop. Only then does it travel. So HTTPS, gRPC and our own protocol are three postmen. A bad postman can lose a letter or deliver it late. He cannot read it, and he cannot write one in your name.
+
+That is why three connections were possible at all. If the protection were \emph{in} the connection, there would be three things to get right, and the weakest would decide.
+
+\subsection{Three connections, one conversation}
+\begin{center}
+\begin{tabular}{@{}L{24mm}L{58mm}L{62mm}@{}}
+\toprule
+& How news arrives & Good for\\\midrule
+HTTPS & The agent asks; the hub waits up to 20 seconds before it answers ``nothing new'' & Every network, every proxy\\
+gRPC & One open stream & Companies that use gRPC already\\
+Our own (``wire'') & One open connection, small frames & The least code and the fewest bytes\\
+\bottomrule
+\end{tabular}
+\end{center}
+The trick in the first row is called \textbf{long polling}. It makes a protocol that only knows questions and answers feel almost like an open line.
+
+\subsection{Protobuf: one description, many languages}
+In JSON, a message carries its field names each time, and each language reads it a little differently. With \textbf{protobuf} you describe the message once in a \code{.proto} file. A program writes the reading code for Go, Python and Node. On the wire there are only field \emph{numbers}.
+
+One warning: the same message can be written in more than one way. So you must never sign ``the message''. You sign \emph{bytes}, and send exactly those bytes. Our signed parts travel as a closed packet inside the message for this reason.
+
+\subsection{Where does one message end?}
+TCP delivers a river of bytes, with no borders. Our protocol puts five bytes in front of each message:
+\begin{center}
+\begin{tikzpicture}[x=9mm,y=7mm,font=\small]
+\draw[fill=pale,draw=ink](0,0)rectangle++(4,1);\node at(2,.5){length: 4 bytes};
+\draw[fill=warnpale,draw=warn](4,0)rectangle++(2,1);\node at(5,.5){type: 1};
+\draw(6,0)rectangle++(7,1);\node at(9.5,.5){content (protobuf)};
+\end{tikzpicture}
+\end{center}
+The length comes from the other side, and the other side may lie. It can say ``four billion''. A careless reader then reserves four gigabytes and dies. So the length is compared with a limit first, and memory is used only for bytes that have really arrived.
+\gocode{phase3/frame.txt}{frame.go: distrust the length.}
+
+\subsection{Wanted and actual}
+The agent does not carry out commands such as ``now set X''. It compares two states: what the signed list says, and what is in the cluster. Then it repairs the difference. This is called \textbf{reconciling}, and Kubernetes itself works this way.
+
+The benefit shows when something goes wrong. A missed message, a crash in the middle, an edit by hand: all are just ``a difference'', and the next round repairs it. Commands would need a plan for each of these cases.
+
+\subsection{An environment is a wall, not a label}
+\code{prod} and \code{dev} could be two labels in one list. Then every member would see the names of the production keys, and one wrong check would open everything. Here each environment has \textbf{its own signed list, with its own people}. Someone who is only in \code{dev} has nothing of \code{prod}, not even the names.
+
+\section{How it is implemented}
+
+\subsection{Production never borrows}
+On a laptop, a missing value may come from your own defaults. For another environment that would be dangerous: production would start with your test key, and nobody would notice.
+\gocode{phase3/borrow.txt}{resolve.go: for an environment, your own values do not exist.}
+
+\subsection{All or nothing}
+\gocode{phase3/allornothing.txt}{agent.go: collect everything first, then write once.}
+If one of five values is missing, the agent writes none. The old Secret stays complete, and the report says what is wrong. A half-new Secret would be worse than an old one: the new user name with the old password.
+
+\subsection{Not mine, not touched}
+Every Secret that the agent writes carries a label with the agent's identity. Without that label it changes and deletes nothing:
+\gocode{phase3/foreign.txt}{agent.go}
+
+\subsection{Remember before you act}
+\gocode{phase3/pin.txt}{agent.go}
+The agent notes the last change it has seen, in its own cluster, \emph{before} it uses it. After a restart its memory is empty, but the note is there. A hub that then shows an older list is refused. If the note came second, a crash between the two steps would open a gap.
+
+\subsection{The missed bell}
+The hub wakes the waiting connections when something changes. The order matters:
+\gocode{phase3/bell.txt}{sync.go, shortened.}
+Suppose steps 1 and 2 were exchanged: look (nothing new), \emph{a change arrives and the bell rings}, take the bell, sleep. The change is there, and nobody wakes up. This is a \textbf{lost wake-up}, one of the most common faults in programs that do several things at once.
+
+\subsection{The clusters answer with a signature}
+After each change the agent sends a signed report: ``I have change 415, \code{DB\_URL} is version 2''. The command on your laptop waits for these reports and checks the signatures. So ``eu has this change'' comes from the cluster. The hub cannot invent it.
+
+\subsection{One implementation of the encryption}
+The Python and Node SDKs contain no encryption. They start the \code{onceenv} program and speak protobuf with it through a pipe. Three implementations would mean three places for a mistake, and lattice encryption is not yet common in every language. The price: the program has to be installed next to the SDK.
+
+\section{Two faults found in the signed list}
+Both were in code from earlier phases, and both are closed now.
+\begin{enumerate}
+\item \textbf{A new lock with another content.} When a person is added, their colleague's laptop locks each value again, for one more reader. Nobody could check that the value inside was still the same. So someone with the right to add people could change a value without a new version, and without a trace. Now each version comes with a fingerprint of its value, made with a random number inside the lock. Every reader compares.
+\item \textbf{Two spellings of one entry.} JSON allows a field to appear twice. One program takes the first, another the last. A signed entry could then mean two things. Now an entry must have exactly the spelling that our program would write.
+\end{enumerate}
+
+\section{A trust question that is easy to miss}
+Now a team can have several owners. When you join, you compare the fingerprint of \textbf{the founder}. Why not of any owner? Because an attacker can found a team of their own and enter your real colleague as a second owner. No consent is needed for that. If any owner counted, you would see your colleague's genuine fingerprint and trust the attacker's team.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+The hub is off & Apps run, new pods start. Only changes wait\\
+The agent starts while the hub is off & It waits. The Secrets are still there\\
+Someone edits the Secret by hand & It is put back within a minute, also without the hub\\
+Someone deletes it & It is made again\\
+The type changes (normal to TLS) & Kubernetes forbids that, so it is deleted and made anew\\
+The agent stops between writing and restarting the app & The restart that is due is noted on the Secret, and done later\\
+A target is removed & The Secret is deleted, if it carries the agent's label\\
+A cluster is removed & It gets nothing new. Its Secrets stay, so its apps keep running\\
+A cluster is built anew & Its key is gone. \code{cluster add --replace} moves the targets\\
+An older entry in an annotation & \code{kubectl apply} can store old values in plain text there. It is dropped at a take-over\\
+A change to a key that a program may not read & Its SDK reports nothing\\
+\bottomrule
+\end{longtable}
+
+\section{The tests, and how they work}
+
+\subsection{The same tests, three times}
+Almost every test of the connection takes the kind of connection as a parameter and runs three times. A protection that is missing in one of them shows at once. Examples: use a recorded Hello again; use it on another connection; a clock that is wrong; a member who is removed while connected.
+
+\subsection{Lies on the wire}
+The test speaks our protocol by hand and breaks the rules: a length of four gigabytes, an unknown type, silence, one byte at a time, TLS without the lattice part. Each time, the connection must end.
+
+Fuzzing does this with random bytes. In the last run, about 680,000 changed answers were given to the agent's reader. None was accepted unless it was a true part of the signed list.
+
+\subsection{Two real clusters}
+\code{examples/kubernetes/e2e.sh} starts two Kubernetes clusters on this computer, one hub, and six agents: one for each connection in each cluster. Then it does what can happen in real life.
+
+\begin{longtable}{@{}L{62mm}L{88mm}@{}}
+\toprule What happens & What must be true\\\midrule\endhead
+A value is changed once & All six agents have it when the command returns. It took 3 to 4 seconds, with six signed confirmations\\
+An app uses it & The app is restarted and prints the new value\\
+One cluster goes first & The other five wait, until you release it\\
+A Secret is edited by hand & It is put back within a minute\\
+A Secret from someone else is in the way & It stays, and the command reports it\\
+The hub is switched off & New pods start. A change fails whole. Afterwards all six catch up\\
+One cluster is removed & It keeps the old value, the others get the new one\\
+All data of the hub and all logs are searched & No value is found\\
+\bottomrule
+\end{longtable}
+
+\subsection{Can the tests fail?}
+Ten protections were taken out, one at a time, each in a copy: the note of the last change, the label check, the list of namespaces, the order of clusters, the size limit, and others. Each time a test failed, as it should.
+
+\section{Attacking our own work}
+After everything worked, we read the code once more, as a thief would. For each suspicion we wrote the attack first and ran it against the code as it was. Only an attack that succeeded counted as a fault. We found ten. Nobody could read a secret with any of them. They could stop things, hide things, or leave an old value in use.
+
+\begin{center}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{.38\linewidth}>{\raggedright\arraybackslash}p{.27\linewidth}>{\raggedright\arraybackslash}p{.27\linewidth}@{}}
+\toprule
+\textbf{Attack or fault} & \textbf{Before} & \textbf{After}\\\midrule
+One internet line with many IPv6 addresses & took all 2000 places & gets 128 of 2048, and clusters have places of their own\\
+40 clusters that never read the answer & 93 MB kept & 12 MB\\
+A stranger sends 400 to 500 KB & the hub waits for it & refused after the first message (gRPC: still received)\\
+Reports of 500 KB from 100 clusters & 47 MB & at most 8 MB\\
+A report dated next year & hides all later ones & not kept\\
+A hub that answers without pause & 2722 requests to Kubernetes in 4 seconds & 30\\
+A target on the agent's own key & key destroyed & refused\\
+A key deleted and made again: the SDK & keeps the old value & gets the new one\\
+The same, with a restart & app not restarted & restarted\\
+Removing one of two agents in a namespace & both lose their rights & only one\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{How to read this table.} The middle column is what the attack really did, measured or seen, except in the last row, where we read the fault in the code. The right column is the same attack after the repair. Each one stayed as a test, so the fault cannot come back unseen.
+
+Three lessons:
+\begin{itemize}
+\item \textbf{Count people, not addresses.} In the old internet (IPv4) one customer usually has one address. In the new one (IPv6) a customer often has 65\,536 \emph{networks}. A limit ``per address'' then limits nobody.
+\item \textbf{Strangers and members need separate rooms.} If both wait in one room, strangers can fill it, and members stay outside.
+\item \textbf{A number is not an identity.} ``Version 1'' looked like a name for a value. But a key that is deleted and made again also starts at 1. Now we also compare the fingerprint of the value.
+\end{itemize}
+
+\section{Mistakes made on the way}
+\begin{enumerate}[nosep]
+\item \textbf{The hub stopped too fast.} It ended at the first signal, and cut off requests that had begun. The agent's tests showed it, through a line in the log that did not belong there. Now it waits for them, and ends the long polls at once.
+\item \textbf{A fuzz test that accused the innocent.} It reported ``a history that nobody signed was accepted''. In truth, each helper process of the fuzzer had made its own key, so the \emph{example} was foreign. The lesson: a red test also needs an explanation before you repair anything.
+\item \textbf{A stranger's fault, my error message.} In the real clusters, one target that could not work made \emph{every} later command end with an error, also commands about other things. People learn to ignore such errors. Now a command fails only for the targets that it changed, and mentions the others.
+\item \textbf{A repair with a fault of its own.} To slow down a hostile hub, the agent now asks at most once a second. The first version also counted questions that were given up before they were sent. The waiting time grew without end, and the agent fell silent. It looked like a slow computer, but it failed three times out of three. The lesson: after a repair, run \emph{all} tests, and do not blame the computer too soon.
+\item \textbf{A program that was too old.} The tool that makes the test clusters did not fit the Kubernetes version. The first script hid the message. A script must show the error of the step that fails.
+\end{enumerate}
+
+\section{Limits}
+\begin{limit}{What this does not do}
+\begin{itemize}[nosep]
+\item \textbf{A Kubernetes Secret can be read} by the cluster's admins, and by whoever may start pods in that namespace. That is true for every tool of this kind.
+\item \textbf{Kubernetes stores Secrets in plain text} unless you turn on its encryption.
+\item \textbf{An unlocked laptop with production rights} can change production. The history shows who it was.
+\item \textbf{A hub can stay silent.} You see ``last heard 2 hours ago'' only if you look. There are no alerts yet.
+\item \textbf{Three connections are more code than one.} gRPC alone brings a large library.
+\end{itemize}
+\end{limit}
+\textbf{Not tested:} a real cloud cluster, more than six agents at once, days of running, a slow or broken network between hub and cluster. No outside expert has looked at it.
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why can we offer three connections without checking the encryption of values three times?
+\item What can a hacked hub still do?
+\item Why does the agent write its note first, and the Secret second?
+\item Why is ``set X'' as a command worse than ``X should be this''?
+\item You join a team and see your friend's genuine fingerprint as second owner. Why is that not enough?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item Values are locked and changes signed before they travel. The connection only carries them.
+\item Hold back or delay changes, and see names. It cannot read, change or redirect a value.
+\item Otherwise a crash in between would let it accept an older state after the restart.
+\item A missed command is lost. A wanted state is compared again and again, and repairs itself.
+\item Anyone can enter your friend in a team of their own. Only the founder's fingerprint says whose team it is.
+\end{enumerate}
+\end{idea}
+
+\section{Read more}
+\begin{itemize}[nosep]
+\item \code{PROTOCOL.md} in this project: every message and every limit
+\item Protocol Buffers: \url{https://protobuf.dev/overview/}
+\item Kubernetes, good practices for Secrets: \url{https://kubernetes.io/docs/concepts/security/secrets-good-practices/}
+\item Kubernetes, controllers: \url{https://kubernetes.io/docs/concepts/architecture/controller/}
+\end{itemize}

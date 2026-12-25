@@ -1,0 +1,4 @@
+    ring := s.bell.wait(c.project)  // 1. take the bell
+    ch, err := s.changes(c)         // 2. then look
+    ...
+    case <-ring:                    // 3. then sleep until it rings

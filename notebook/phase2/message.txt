@@ -1,0 +1,5 @@
+func (s *Signed) message() []byte {
+  o := sha256.Sum256([]byte(s.OIDC))
+  return []byte(strings.Join([]string{"1", s.Server, s.Method, s.Path, s.ID,
+    strconv.FormatInt(s.Time.Unix(), 10), s.Nonce, s.Body, hex.EncodeToString(o[:])}, "\n"))
+}

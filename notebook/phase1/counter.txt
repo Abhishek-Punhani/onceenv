@@ -1,0 +1,6 @@
+if err := fsx.WriteAtomic(Path(s.dir), out.Bytes(), 0o600); err != nil {
+  return err
+}
+if s.hdr.Mode == ModeKeychain {
+  return seqPut(s.hdr.VaultID, s.hdr.Seq)
+}

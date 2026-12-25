@@ -1,0 +1,7 @@
+type payload struct {
+  Team    string `json:"team"`
+  Key     string `json:"key"`
+  Version int    `json:"version"`
+  Value   string `json:"value"`
+  Pad     string `json:"pad"` // hides the exact length
+}

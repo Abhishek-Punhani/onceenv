@@ -1,0 +1,9 @@
+func (g *gate) enter(who string, limit int) bool {
+  g.mu.Lock()
+  defer g.mu.Unlock()
+  if g.n[who] >= limit {
+    return false
+  }
+  g.n[who]++
+  return true
+}

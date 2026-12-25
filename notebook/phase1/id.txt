@@ -1,0 +1,10 @@
+func (p *Public) ID() string {
+  h := sha256.New()
+  for _, f := range [][]byte{[]byte("onceenv/id"), []byte(p.Suite), []byte(p.Age), p.Ed, p.PQ, p.TLS} {
+    var n [8]byte
+    binary.BigEndian.PutUint64(n[:], uint64(len(f)))
+    h.Write(n[:])
+    h.Write(f)
+  }
+  return hex.EncodeToString(h.Sum(nil))
+}

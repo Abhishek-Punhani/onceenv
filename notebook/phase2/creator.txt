@@ -1,0 +1,10 @@
+owner, err := remote.CreatorKey(r)
+if err != nil || owner.ID() != q.ID {
+  return nil, deny("the public key is missing or is not the one of this ID")
+}
+if err := q.Verify(owner); err != nil {
+  return nil, deny(err.Error())
+}
+if !s.cfg.mayCreate(q.ID) {
+  return nil, deny("may not create projects")
+}

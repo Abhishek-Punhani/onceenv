@@ -1,0 +1,3 @@
+  if exists && !mine && !t.TakeOver {
+    return fmt.Errorf("the Secret %s/%s is already there and is not from this agent. ...")
+  }

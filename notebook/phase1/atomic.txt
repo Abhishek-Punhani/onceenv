@@ -1,0 +1,9 @@
+if err = f.Sync(); err != nil {
+  return err
+}
+if err = f.Close(); err != nil {
+  return err
+}
+if err = os.Rename(f.Name(), path); err != nil {
+  return err
+}

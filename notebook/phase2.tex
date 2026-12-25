@@ -1,0 +1,227 @@
+\chapter{Phase 2: the runtime server}
+
+\section{What was built}
+A program in production has no vault and no person who types a passphrase. It still needs its database password when it starts. The runtime server, \code{onceenv-server}, gives it the values it was granted.
+
+The server existed as a draft that nobody had reviewed. In this phase it was read line by line, attacked with a test for each suspicion, and repaired. \textbf{Nine attacks worked on the draft.} None got a secret. Eight could stop the service, fill its disk or keep a thief from being removed, and one hid reads from the log.
+
+\begin{center}
+\begin{tabular}{@{}L{50mm}L{100mm}@{}}
+\toprule
+Part & Job\\\midrule
+\code{internal/server} & Receives requests, decides who gets what, stores project files\\
+\code{internal/remote} & The program's side: signs requests and distrusts the answers\\
+\code{internal/oidc} & Checks the ``identity card'' that a cloud platform gives a program\\
+\code{internal/team} & The signed list of changes, the same as in git\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{The concepts}
+
+\subsection{A server that is assumed to be broken into}
+Most secret servers can read what they store. Whoever breaks in has everything. This one works with a harsher assumption: \emph{the attacker already controls the server}. So it holds only what an attacker may have, namely locked values and a signed list of changes.
+
+\begin{center}
+\begin{tikzpicture}[s/.style={draw=ink,fill=pale,rounded corners=2pt,minimum height=12mm,text width=31mm,align=center,font=\small},>={Stealth},l/.style={font=\scriptsize}]
+\node[s](a)at(0,0){you\\\scriptsize lock and sign};\node[s,draw=warn,fill=warnpale](b)at(5.6,0){server\\\scriptsize stores, cannot read};\node[s](c)at(11.2,0){program\\\scriptsize checks and opens};
+\draw[->](a)--node[l,above]{push}(b);\draw[->](b)--node[l,above]{fetch}(c);
+\draw[->,dashed,ink](a.south)--++(0,-.7)-|node[l,pos=.25,below]{machine token: a private key, handed over once, by another way}(c.south);
+\end{tikzpicture}
+\end{center}
+
+What is left to the server? \textbf{Availability} (it can refuse to answer) and \textbf{freshness} (it can show an old state). That is why this chapter is mostly about availability: it is the main thing left to attack.
+
+\subsection{Proving who you are without a password}
+A password travels with every request, and whoever sees it can use it. Here the program \textbf{signs} each request with its private key, which never leaves its computer. The signature covers everything that gives the request its meaning:
+
+\gocode{phase2/message.txt}{auth.go: what is signed.}
+Each field stops one trick. \code{Server}: a hostile server cannot pass your request on to another one. \code{Method} and \code{Path}: a read cannot become a write, or a read of another project. \code{Body}: the content cannot be exchanged. \code{Time} and \code{Nonce} are for the next point.
+
+\subsection{Replay: a genuine request, twice}
+Someone who records a signed request can send it again. The signature is still right. This is the same idea as the old vault in Section~\ref{rollback}: honest data at the wrong time.
+
+So each request carries the time and a random number. The server refuses times more than two minutes off, and remembers every number for a little longer than that. Time alone would leave two minutes for a replay. Numbers alone would have to be remembered for ever. Together, a small memory is enough. It is also written to a file, because a restart must not make the server forget.
+
+\subsection{Rates and places are different things}\label{rates}
+The draft had \textbf{rate limits}: 300 requests a minute for each address. That sounds like protection against overload. But count what a slow request costs:
+
+\begin{center}
+\begin{tikzpicture}[x=11mm,y=5mm]
+\draw[->](0,0)--(9.6,0)node[right,font=\scriptsize]{time};
+\foreach\i in{0,...,7}\fill[ink!60](\i*.3,6-\i*.0)++(0,0)rectangle++(.16,.7);
+\node[font=\scriptsize,right]at(2.8,6.35){quick requests: many starts, few at the same time};
+\foreach\i in{0,...,4}\fill[warn!65](\i*.3,4.5-\i)rectangle(8.4+\i*.2,5.2-\i);
+\node[font=\scriptsize,white]at(4.7,2.85){slow requests: few starts, all at the same time};
+\end{tikzpicture}
+\end{center}
+
+A rate limits how many requests \emph{start}. It says nothing about how many are \emph{open}. If each stays open for 30 seconds, 256 starts a minute keep 128 places busy, and the draft had exactly 128. \textbf{Every limited thing needs a limit on how much of it one party may hold}, not only on how often they may ask.
+
+\subsection{Who pays first?}
+A server does work for strangers before it knows them. A good order makes the stranger pay first: check the cheap things, then the signature, and only then receive a large body or read a file. The general rule: \emph{authenticate before you spend}.
+
+\subsection{Neighbours}
+Several projects share one server. A person can be a genuine member of project A and an enemy of project B. So ``the caller is signed in'' does not mean ``the caller means well''. Limits per member, per project and per address keep one project's trouble inside that project.
+
+\subsection{The identity card of a program}
+A machine token can be stolen. Platforms such as GitHub Actions and Kubernetes can give a running program a short-lived, signed statement: ``this is the workload \code{shop/api}''. This is \textbf{OpenID Connect}. The server can ask for it in addition to the token, so that a stolen token alone is not enough \emph{at the server}. Section~\ref{limits} says why this is weaker than it sounds.
+
+\section{How it is implemented}
+
+\subsection{Only forward}
+\gocode{phase2/extend.txt}{store.go: the new file must contain the whole old list.}
+Each entry in the list names the hash of the entry before it. If the new file has the same hash at the same place, everything before it is the same too. So one comparison is enough to refuse an older file, or one that split off.
+
+\subsection{Refusals that say nothing}
+\gocode{phase2/sametime.txt}{server.go}
+Outside, every refusal has the same words. The true reason stands only in the log. Even the time is about the same: for an unknown project, the server checks the signature against a key that belongs to nobody. Otherwise a quick ``no'' would mean ``not here'', and a slow one ``here, but not for you''.
+
+\section{Nine attacks that worked}\label{attacks}
+For each suspicion, a test was written \emph{first} and run against the draft. Only then came the fix. ``Before'' and ``after'' are the same test. Attack 8 was tested only as a setting: the test checks whether the server accepts it, not a real flood through a proxy.
+
+\begin{longtable}{@{}L{44mm}L{52mm}L{48mm}@{}}
+\toprule Attack & Before & After\\\midrule\endhead
+1. An editor fills the project & The editor cannot be removed & Removal works\\
+2. Unfinished uploads, by a stranger & Nobody can read or push & Works for all others\\
+3. Unfinished uploads, by a member & Nobody can read or push & Works for all others\\
+4. 55 answers that nobody reads & 174\,MB of memory & 61\,MB; 39 refused\\
+5. Long texts in error messages & Two requests write 2\,MB to disk & Less than 5\,KB\\
+6. A member without a name & 10 reads, 0 lines in the log & 10 reads, 10 lines\\
+7. A long pattern and a long name & 265\,KB take 4.7\,s to check & Refused\\
+8. A proxy that is not listed & One stranger uses up everybody's requests & The server does not start\\
+9. 300 idle connections & All 300 stay open & 128 stay, others get in\\
+\bottomrule
+\end{longtable}
+
+\subsection{Attack 1: The editor who cannot be thrown out}
+The list of changes only grows, and a project may have 600 of them. The limit protects the server's disk. But an editor whose access is about to end can write a small script that changes one value until all 600 are used. Now the owner wants to remove the editor. \textbf{Removing is also a change, and there is no room.} The editor keeps receiving every value, and the server's own safety limit guards them.
+
+\gocode{phase2/removal.txt}{server.go: over the limit, but only if every new entry takes access away.}
+This cannot be misused to grow without end, since there are only as many removals as members. One test tries to hide another change behind a removal; it is refused. A second test leaves not a single free byte, which is the worst case for the size limit.
+
+\begin{idea}{The lesson}
+A limit is also a weapon. For each limit, ask: \emph{who can use it up on purpose, and what can then no longer happen?} The way out must never go through the thing that can be full.
+\end{idea}
+
+\subsection{Attacks 2 and 3: Uploads that never end}
+To create a project, the server had to know the owner's public key. That key was inside the uploaded file. So the draft received the file first, and checked the signature afterwards. Anybody who knew an owner's ID, which every member can see, could announce an upload and then send nothing. After 128 of these, all places were taken.
+
+The fix changes the order. An ID \emph{is} the hash of the public keys. So the request now brings the key along, the server hashes it, compares, and checks the signature \emph{before} the body:
+\gocode{phase2/creator.txt}{server.go: a stranger is refused here, before one byte of the file is read.}
+
+That does not stop a real member who sends slowly. For them there is a count of open requests:
+\gocode{phase2/gate.txt}{limit.go: how many are going on now, by name.}
+One member may have 2 uploads open, one project 4, one address 8, the whole server 32. Reading has its own places and never waits for uploads.
+
+\subsection{Attack 4: Answers that nobody reads}
+A member asks for a 3\,MB file, and then does not read the answer. The server has to keep it until the time is up. The request itself is finished, so no rate limit notices.
+\gocode{phase2/hold.txt}{server.go: \code{defer} runs last, after the answer has been written.}
+The place is now given back only when the answer is \emph{gone}, not when it is \emph{ready}. 16 answers per member may be open at a time.
+
+\subsection{Attacks 5 and 6: The log as a target}
+An error text such as ``unknown format X'' quotes what the caller sent, and X could be a megabyte. Texts are now cut at 200 characters.
+
+The draft also kept strangers from filling the log by dropping lines above 20 a second. It recognised strangers by an \emph{empty name}. But a manager can add a member whose name is empty. Together with a small flood, that member's reads left no trace. Now a separate field says whether the signature was checked, and there are two files: one for what members did, which is never cut, and one for refusals, which starts again at 8\,MB.
+\gocode{phase2/record.txt}{server.go: no record, no file.}
+
+\subsection{Attack 7: Work that grows with the square}
+A grant can contain a pattern such as \code{STRIPE\_*}. To compare the pattern \code{*AAAA...B} with the name \code{AAAA...}, the computer tries every starting place, and compares many letters at each. Twice the length means \emph{four times} the work. 265\,KB took 4.7 seconds. At the size limit of 4\,MB it would be about 250 times as much, roughly twenty minutes, for each reader of the file.
+\gocode{phase2/patterns.txt}{policy.go: short names, and not too many patterns.}
+Such attacks are called \textbf{algorithmic complexity attacks}. Look for them wherever a stranger controls the size of \emph{both} sides of a comparison.
+
+\subsection{Attack 8: A setting that removes a protection}
+Behind a proxy, all connections come from the proxy. If the proxy is not listed, all people in the world share one count of 300 requests. The draft started without a word. Now it refuses and explains why. A server should not start in a state that is certainly wrong.
+
+\subsection{Attack 9: Connections that say nothing}
+A connection costs memory and a file handle before it sends a byte. This gap was found last, while writing down the goal ``one computer cannot stop it'': it was not true yet. One address may now hold 128 connections.
+
+\section{Three weak spots inside}
+These could not be shown from outside, so tests reach inside the server. Each one was also run with the old code, and failed there.
+\begin{itemize}[nosep]
+\item \textbf{A full table of addresses.} The rate limiter remembers 100,000 addresses. When it was full, every new one caused a walk through all of them: 899\,\textmu s. Now a tenth is dropped at once: 0.4\,\textmu s.
+\item \textbf{A crash in one request.} It kept its place for ever, so 128 of them would have stopped the server. We know of no way to cause one. The place is now given back in any case.
+\item \textbf{Half a line.} If the disk is full or the computer stops, half a line can be left in the file of used numbers. The next line was glued to it and lost, and that request could be replayed. Now every line starts with a line break:
+\end{itemize}
+\gocode{phase2/nonce.txt}{limit.go}
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Two people push at once & One wins. The other gets ``conflict'', pulls and tries again\\
+The answer to a push got lost & Sending the same file again is fine\\
+The server is not reachable & The program does not start, unless you allowed a cached copy\\
+The server \emph{refuses} & The cache does not help. Otherwise a removed machine would run on\\
+A clock is wrong & Refused; the client sees the server's time and says so\\
+The certificate is renewed & Read again within a minute, without a restart\\
+Two servers on one folder & The second does not start. They would not see each other's used numbers\\
+A machine tries to push & Refused, even with a correct file\\
+Extra content in a pushed file & Dropped; only what the list refers to is stored\\
+The log cannot be written & Nothing is given out\\
+\bottomrule
+\end{longtable}
+
+\section{More tests, and how they work}
+
+\subsection{Killing it 16 times}
+The server runs as a process of its own. Two owners push without pause, and after 0.1 to 0.34 seconds the server is killed with \code{SIGKILL}, which it cannot catch. This happens 16 times. Each owner remembers the last push that was \emph{confirmed}. At the end the server must still have it. In the recorded run 273 pushes were confirmed and none was lost.
+
+After the last kill, a request that had been accepted before is sent again. It must be refused.
+
+\subsection{Can the test fail?}
+A test that cannot fail proves nothing. So the server was broken on purpose, in copies:
+\begin{itemize}[nosep]
+\item Confirm first, save 50 milliseconds later: the kill test reports lost changes for both owners.
+\item Forget the used numbers at a restart: the kill test and the replay test both fail.
+\end{itemize}
+
+\subsection{72,000 changed requests}
+\textbf{Fuzzing} invents inputs, keeps those that reach new code, and changes them further. Here it changes the method, the path or a header of a correctly signed request. The rule is simple: only the \emph{unchanged} request may be accepted, and nothing may cause an internal error. In 45 seconds it tried about 72,000 variants and found none. Fuzzing can show that a flaw exists, never that none does.
+
+\subsection{The whole way}
+A script starts a real server and a real app as two processes and looks from outside: the token is not in the app's environment, no value is on the server's disk, a second key stays out of reach, and a removed machine gets nothing. The same worked in a container without root rights, with a read-only file system. That container was put together from a program built on this computer. The published recipe downloads modules, so it was not run.
+
+\section{Mistakes made on the way}
+\begin{enumerate}[nosep]
+\item \textbf{A test that passed by luck.} The first test for a project that is full \emph{in bytes} passed on the draft. The attacker had left a little room. A real one would not, so now the test leaves none.
+\item \textbf{A test that could not fail.} The test for the half line also passed with the old code: the half line it wrote happened to stay readable. It was noticed only because the old code was put back on purpose.
+\item \textbf{A claim before its proof.} See attack 9.
+\end{enumerate}
+
+\section{Limits}\label{limits}
+\begin{limit}{What remains true after all fixes}
+\begin{itemize}[nosep]
+\item \textbf{The program has its secrets.} Whoever controls that machine can read them. Only the \code{use} role, a later chapter, keeps a key away from a computer.
+\item \textbf{The identity card is the server's rule, not a lock.} The same locked values are in git. A thief with the token \emph{and} the git repo needs no server. A test records this.
+\item \textbf{An old state can be shown.} A machine without a cache cannot tell that the server hides the newest change.
+\item \textbf{Many computers at once} can still flood the server. That has to be stopped in the network before it.
+\item \textbf{A full project} takes only removals until the operator raises the limit.
+\end{itemize}
+\end{limit}
+
+\textbf{Not tested:} days of running, a real Linux host, a real proxy or cloud platform, a power cut (killing a program does not test \code{fsync}), and a disk that is really full. The review was done by the same kind of tool that wrote the code, not by an outside expert.
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why does a limit of 300 requests a minute not stop 128 slow ones?
+\item Why does the signature cover the server's address?
+\item The server cannot read any secret. Why does it still matter who controls it?
+\item Why may a removal go over the limit, but not a removal together with one other change?
+\item Why must the check for a used number survive a restart?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item It counts starts. Slow requests start rarely, but are open together. That needs a limit on places.
+\item Otherwise a hostile server could pass your signed request to another server and act as you.
+\item It can refuse to answer, or show an old state in which a removed key is still in use.
+\item There are only as many removals as members, so they end. Other changes do not.
+\item Requests are valid for two minutes, and a restart takes a second. An attacker could wait for one, or cause it.
+\end{enumerate}
+\end{idea}
+
+\section{Read more}
+\begin{itemize}[nosep]
+\item OpenID Connect: \url{https://openid.net/specs/openid-connect-core-1_0.html}
+\item JSON Web Token practices, RFC 8725: \url{https://www.rfc-editor.org/rfc/rfc8725}
+\item \code{THREAT\_MODEL.md} in this project: the same results as a table, with the name of each test
+\end{itemize}

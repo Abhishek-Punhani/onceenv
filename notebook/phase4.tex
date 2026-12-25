@@ -1,0 +1,183 @@
+\chapter{Phase 4: replacing a key everywhere, and an app to do it in}
+
+\section{What was built}
+Four things that make the earlier phases usable by someone who does not want to read about them:
+
+\begin{center}
+\begin{tabular}{@{}L{50mm}L{100mm}@{}}
+\toprule
+Part & Job\\\midrule
+\code{internal/app/rotate.go} & Replaces one value in every project, team and cluster, and says when the old one can be switched off\\
+\code{internal/tmpl} & Builds a value from others\\
+\code{internal/ui}, \code{internal/desktop} & The app: a window, and the icon that opens it on a Mac or on Linux\\
+\code{install.sh}, \code{charts/} & Installing: one line for a computer, two Helm charts for clusters\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{The concepts}
+
+\subsection{Replacing is not one step}
+A key leaked. You make a new one. Now it has to reach your vault, two team files, a hub and five clusters. These cannot change in the same instant, and any of them can be off.
+
+So for a while \textbf{both keys must work}. The order is always:
+
+\begin{center}
+\begin{tikzpicture}[s/.style={draw=ink,fill=pale,rounded corners=2pt,minimum height=11mm,text width=29mm,align=center,font=\small},>={Stealth}]
+\node[s](a)at(0,0){make the new key\\\scriptsize the old one stays on};\node[s](b)at(4,0){bring it to every place};\node[s](c)at(8,0){confirm each place};\node[s,draw=warn,fill=warnpale](d)at(12,0){switch the old one off};
+\draw[->](a)--(b);\draw[->](b)--(c);\draw[->](c)--(d);
+\end{tikzpicture}
+\end{center}
+
+The last step cannot be taken back, and the apps that were forgotten stop there. That is why the most important sentence of the whole feature is ``\textbf{Keep the old key on}''. onceenv says it until every place has confirmed.
+
+\subsection{A list that survives a crash}
+The program can be closed after any step. So the plan is written into the vault \emph{before} anything changes, with the old and the new value and one line for each place.
+
+To go on after a crash, each step first \textbf{looks at what is there}:
+
+\gocode{phase4/next.txt}{rotate.go: what to do with one place.}
+Is the new value there? Then there is nothing to do. The old one? Then replace it. Something else? Then a person changed it in the meantime, and it is not ours to overwrite. Doing a step twice is the same as doing it once. The word for this is \emph{idempotent}, and it is what makes ``just start again'' safe.
+
+Going back uses the same code with old and new exchanged.
+
+\subsection{Can we make the new key ourselves?}
+It depends on \textbf{who checks the key}:
+
+\begin{center}
+\begin{tabular}{@{}L{50mm}L{50mm}L{46mm}@{}}
+\toprule
+Kind & Who makes the new one & What onceenv does\\\midrule
+A password or signing key of your own & onceenv, at random & All of it on our side. You change it in your database too\\
+A provider's key: Stripe, OpenAI & The provider, on its own page & Opens the page, then does the rest\\
+An encryption key for stored data & Nobody, just like that & Warns: old data may become unreadable\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A random text that Stripe never heard of is not a Stripe key. Some providers let a program make keys. But then onceenv would have to hold a \emph{master} key for your account, and that would be worth far more to a thief than what it replaces. So this is left out.
+
+\subsection{Values built from values}
+\code{DATABASE\_URL} contains the password. If both are stored, they can disagree. So store the password once, and the address as a recipe:
+
+\begin{center}\code{postgres://shop:\$\{DB\_PASSWORD|url\}@db/shop}\end{center} % onceenv:allow
+
+\code{|url} writes characters such as \code{/} in the way that an address needs. When the password changes, everything built from it is made again in the \textbf{same} signed step, so no cluster ever sees a new password inside an old address.
+
+\subsection{An app that is a web page}
+The app is the program you already have. It serves a page to your own computer only, and opens it in a window without an address bar. That is why the same app works on a Mac and on Linux without a second program to keep safe.
+
+But \emph{every website you visit} can also send requests to your own computer. Four locks keep them out:
+\begin{itemize}[nosep]
+\item a secret word for the session, which only this window has;
+\item the exact name of the address, so no foreign name can be pointed at it;
+\item the origin, which a browser always states truthfully;
+\item a link that works once, for two minutes, and is handed over through a private file.
+\end{itemize}
+And the page is trusted as little as possible: it cannot name a folder to read. The system's own dialog asks \emph{you}.
+
+\subsection{How a secret reaches a program}
+Every program has a small list of names and values that it gets \emph{when it starts}: its \textbf{environment}. A \code{.env} file is only a way to fill that list. onceenv fills it without the file. This is what \code{onceenv run -{}- npm start} does:
+\begin{enumerate}[nosep]
+\item It looks for \code{onceenv.toml} in this folder, then in the one above, and so on. That file has the \emph{names} that the project needs, and no values.
+\item It opens the vault. Your Mac's keychain has the key for it.
+\item For each name it takes the nearest value: first this folder's own, then the project's, then the team's, then the one for every project.
+\item It puts the names and values into a new environment, in memory only.
+\item It asks the system to \emph{turn itself into} \code{npm start}. onceenv is gone, and your program has the values.
+\end{enumerate}
+Nothing is sent over a network, and no file is written. That is also why a running program keeps the old value: it got its list at the start, and nobody can change it from outside.
+
+In a monorepo, step 3 is what makes nested \code{.env} files work. \code{apps/api} has its own \code{LOG\_LEVEL} and gets the database password from the whole project.
+
+\textbf{What this does not hide:} your program, the programs it starts, and other programs that run as \emph{you} can read that list. It protects against files that leak, not against bad software on your own account.
+
+\subsection{``Download this and run it''}
+\code{curl ... | sh} runs whatever arrives. Three things make ours better than most:
+\begin{itemize}[nosep]
+\item The checksum of the program is \textbf{inside} the script. A changed download is refused.
+\item All of it is in functions, called on the last line. If the connection breaks half-way, nothing has happened.
+\item It needs no administrator rights, so a mistake stays in your own folder.
+\end{itemize}
+What remains: whoever can change the script itself can do anything. That is so with every installer of this kind.
+
+\section{Attacking our own work}
+As before: first a suspicion, then an attack against the code as it was, and only then the repair. Five attacks worked, and the tests found two more faults on the way.
+
+\begin{center}
+\begin{tabular}{@{}L{54mm}L{48mm}L{46mm}@{}}
+\toprule
+\textbf{Attack or fault} & \textbf{Before} & \textbf{After}\\\midrule
+Someone puts your leaked key into a project they share with you & ``Replace everywhere'' gave them the new key & Left out unless you choose it, with their name\\
+Import \code{.env} and \code{.env.staging}, then delete the files & Staging values took the place of yours & Refused: one environment at a time\\
+Go on in one window, go back in another & ``Undone'', but the team had the new key & One at a time\\
+Values built from values, 18 levels & 250 MB & Refused above 4 MB\\
+A cloned project with a link to another of your projects & Its files were read as part of it & Refused\\
+\midrule
+A shared project that this computer had not ``allowed'' yet & Missing from the list, without a word & Found\\
+A replacement that ends while the window asks & Shown as stopped & Shown as finished\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{How to read this table.} The middle column is what really happened when the attack or test ran. The first line is the most interesting one, because nothing in the code was ``broken'':
+
+\begin{idea}{The planted key}
+Eve found your key in an old log. She cannot use it much longer, because you will replace it. So she stores that same key in a project that you share with her, and waits. You press ``replace everywhere''. onceenv finds the old value in her project too, and helpfully brings her the new one.
+
+Every single step was correct. The fault was in the \emph{question}: ``where is this value?'' is not the same as ``who should get the next one?''.
+\end{idea}
+
+The repair is two facts for each shared place: who set it, and how many others can read it. A place that someone else filled is not ticked.
+
+\gocode{phase4/by.txt}{rotate.go: whose value is this?}
+
+The sixth line is just as serious. A \textbf{missing} place cannot be seen in a list. onceenv would have said ``the old key can be switched off'', and an app would have stopped. When a program says ``everything'', ask: how does it know what everything is?
+
+\section{How the tests work}
+\begin{longtable}{@{}L{62mm}L{88mm}@{}}
+\toprule What is tested & How\\\midrule\endhead
+A crash at every step & The program is stopped after each write, opened again, and told to go on or to go back. It must end with all new, or all old\\
+Clusters that are off & A pretend cluster is switched off in the middle. The answer must be ``keep the old key on'', and name it\\
+The app & Attacks through its interface: other websites, wrong words, folders nobody chose, files that are not in the list\\
+The icon & A program path with quotes, dollar signs and commands in it must stay a path\\
+The installer & Five kinds of shell on this Mac and a bare Linux: install, update, use, remove. Then a changed file, a missing one, and a script cut off in 21 places\\
+The Helm charts & A real cluster: install, upgrade, remove. The rights must be the same as those that onceenv itself would give\\
+\bottomrule
+\end{longtable}
+
+\section{Mistakes made on the way}
+\begin{enumerate}[nosep]
+\item \textbf{A green light from the wrong lamp.} I read ``exit code 0'' and said that all tests had passed. It was the code of the command that \emph{printed} the log. The tests had failed in four places. Read the result itself, not the messenger's.
+\item \textbf{A test too impatient.} One of the four waited four seconds for a cluster that needed longer to reconnect. In real life the limit is 45. A test should be as patient as the thing it tests.
+\item \textbf{A script cut at the wrong place.} The first installer did act when only its last characters were missing: the last line still had a meaning without them. Now that line is in braces, and without the closing one it means nothing.
+\item \textbf{Built around the vault, not the person.} The first app opened with a list of every secret. The first person who used it wanted a list of \emph{projects}, because that is how they think of their work. We had attacked that screen many times, and never asked whether it was the right one. The import had a real gap too: it found \code{.env} only in the top folder of a new monorepo.
+\end{enumerate}
+
+\section{Limits}
+\begin{limit}{What this does not do}
+\begin{itemize}[nosep]
+\item \textbf{onceenv cannot switch the old key off}, and cannot see whether a program still uses it. ``Delivered'' means that the place has the new value, not that the app was restarted.
+\item \textbf{It finds only what it knows.} A key pasted into a provider's settings page is not in the list.
+\item \textbf{It does not change the password in your database.} It gives you the new one, and you set it there.
+\item \textbf{The window needs Chrome, Chromium, Edge or Brave.} Without one, the page opens in a tab of your usual browser.
+\end{itemize}
+\end{limit}
+\textbf{Not tested:} the window on a real Linux desktop (the icon file and the program were tested in a container without a screen), a screen reader, and people who see it for the first time. No outside expert has looked at it.
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why must both keys work for a while?
+\item Why does each step look before it writes?
+\item Why can onceenv make a database password, but not a Stripe key?
+\item Eve cannot read your vault. How could she still have got your new key?
+\item Why is the installer's work called on its last line?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item The places cannot all change in the same instant. Whoever still has the old key would stop.
+\item After a crash nobody knows which steps were done. Looking makes it safe to do them all again.
+\item You decide what your database accepts. Stripe decides what Stripe accepts.
+\item By storing the old one where you both have access, and waiting for you to replace it ``everywhere''.
+\item A download that breaks off has not reached that line, and so has done nothing.
+\end{enumerate}
+\end{idea}

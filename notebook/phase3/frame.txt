@@ -1,0 +1,8 @@
+  n, kind := binary.BigEndian.Uint32(h[:4]), h[4]
+  limit, ok := limits[kind]
+  if !ok {
+    return 0, nil, fmt.Errorf("%w: type %d is not allowed here", ErrFrame, kind)
+  }
+  if uint64(n) > uint64(limit) {
+    return 0, nil, fmt.Errorf("%w: a message of %d bytes", ErrFrame, n)
+  }

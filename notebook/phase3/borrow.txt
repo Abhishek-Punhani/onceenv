@@ -1,0 +1,5 @@
+  if c.Environment != "" {
+    // Another environment never borrows a value from this laptop: a missing
+    // production value must be an error, and not a test key.
+    p, globals = &vault.Project{Approved: p.Approved}, nil
+  }

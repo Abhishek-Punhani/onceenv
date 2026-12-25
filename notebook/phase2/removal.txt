@@ -1,0 +1,4 @@
+if stored > 0 && stored < len(log) && !slices.ContainsFunc(log[stored:], func(e team.Entry) bool { return e.Op != "member.remove" }) {
+  return nil
+}
+return &refusal{413, "over a limit of this project"}

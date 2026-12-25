@@ -1,0 +1,3 @@
+				if x := t.State.Secrets[k]; x.Author != me.ID() {
+					p.By = t.State.Name(x.Author)
+				}

@@ -1,0 +1,14 @@
+func (p *Public) Verify(context string, msg []byte, s Sig) error {
+  m := bind(context, msg)
+  if len(p.Ed) != ed25519.PublicKeySize || !ed25519.Verify(p.Ed, m, s.Ed) {
+    return errors.New("bad Ed25519 signature")
+  }
+  k, err := mldsa.NewPublicKey(mldsa.MLDSA65(), p.PQ)
+  if err != nil {
+    return err
+  }
+  if err := mldsa.Verify(k, m, s.PQ, &mldsa.Options{Context: context}); err != nil {
+    return errors.New("bad ML-DSA signature")
+  }
+  return nil
+}

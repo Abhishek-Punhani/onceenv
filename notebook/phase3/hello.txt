@@ -1,0 +1,3 @@
+  if s.Server != server || s.Transport != via {
+    return nil, errors.New("the hello is for another server or transport")
+  }

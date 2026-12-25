@@ -1,0 +1,8 @@
+aad := []byte(magic + "\n" + string(h))
+aead, err := chacha20poly1305.NewX(s.master)
+if err != nil {
+  return err
+}
+nonce := make([]byte, chacha20poly1305.NonceSizeX)
+rand.Read(nonce)
+ct := aead.Seal(nonce, nonce, pt, aad)

@@ -1,0 +1,6 @@
+if err := l.write(e); err != nil {
+  log.Printf("cannot write the access log: %v", err)
+  if e.known {
+    e.Status = 500 // nobody receives a file without a record of it
+  }
+}

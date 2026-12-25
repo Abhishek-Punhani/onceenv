@@ -1,0 +1,11 @@
+  for name, key := range t.Data {
+    if !a.team.State.Ready(a.id, key) {
+      st.State, st.Detail = pb.TargetStatus_STATE_WAITING, key+" goes to other clusters first"
+      return nil
+    }
+    v, err := a.team.Read(a.key, key) // all or nothing: the old Secret stays if one fails
+    if err != nil {
+      return err
+    }
+    want.Data[name], versions[key] = []byte(v), uint32(a.team.State.Secrets[key].Version)
+  }

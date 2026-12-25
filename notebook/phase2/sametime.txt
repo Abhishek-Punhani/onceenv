@@ -1,0 +1,7 @@
+// Check a signature in any case, so that the answer takes about as long.
+if err := q.Verify(pub); err != nil && m != nil {
+  return nil, nil, nil, deny(err.Error())
+}
+if m == nil {
+  return nil, nil, nil, deny(why)
+}

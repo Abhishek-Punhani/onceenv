@@ -1,0 +1,4 @@
+      // Note it before acting on it, or a restart could go back.
+      if err := a.savePin(ctx); err != nil {
+        return err
+      }

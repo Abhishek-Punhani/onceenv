@@ -1,0 +1,257 @@
+\chapter{Phase 1: the vault and lattice encryption}
+
+\section{What exists}
+A program needs secrets: a database password, a payment key. Most people keep them in a file called \code{.env}, one copy in every project. onceenv keeps each secret \textbf{once}, in one encrypted file called the \emph{vault}, and gives a program only the names its project lists.
+
+This chapter explains how a secret is stored, and how it is locked for another person. The code was there before the notebook, so this phase read it, ran it and explains it.
+
+\begin{center}
+\begin{tabular}{@{}L{50mm}L{100mm}@{}}
+\toprule
+Part & Job\\\midrule
+\code{internal/vault} & The encrypted file, its key, the check against old copies, backups\\
+\code{internal/fsx} & Writes a file so that a crash leaves the old one or the new one\\
+\code{internal/identity} & A person's keys: fingerprint, signing, locking a value for somebody\\
+\code{internal/team} & The shared file: a signed list of changes, and locked values\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+No encryption method was invented or written here. All of them come from Go's standard library, \code{golang.org/x/crypto} or the \code{age} library. What \emph{is} ours is how they are put together, and that is where most real mistakes happen.
+
+\begin{center}
+\begin{tikzpicture}[s/.style={draw=ink,fill=pale,rounded corners=2pt,minimum height=11mm,text width=29mm,align=center,font=\small},>={Stealth},l/.style={font=\scriptsize}]
+\node[s](k)at(0,0){keychain\\\scriptsize one 256-bit key};\node[s](v)at(5,0){vault file\\\scriptsize everything, locked};\node[s,fill=ink,text=white](p)at(10,0){your program\\\scriptsize only the names it lists};
+\node[s](t)at(5,-2.3){team file in git\\\scriptsize one lock for each reader};\node[s](o)at(10,-2.3){teammate's vault\\\scriptsize their own keys};
+\draw[->](k)--node[l,above]{opens}(v);\draw[->](v)--node[l,above]{run}(p);\draw[->](v)--node[l,right]{share}(t);\draw[->](t)--node[l,above]{pull}(o);
+\end{tikzpicture}
+\end{center}
+
+\section{The concepts}
+
+\subsection{One key for locking and opening}
+\textbf{Symmetric encryption} uses the same key to lock and to open. It is fast and strong. The vault uses \textbf{XChaCha20-Poly1305}, which does two jobs:
+\begin{itemize}[nosep]
+\item \textbf{XChaCha20} turns the key into a long stream of random-looking bytes and mixes them with the text. Without the key the result looks like noise.
+\item \textbf{Poly1305} computes a short \emph{tag} over the result. If a single bit changes, the tag no longer fits, and nothing is opened.
+\end{itemize}
+The second job matters as much as the first. Encryption alone hides the text, but lets an attacker flip bits blindly. Doing both together is called \textbf{authenticated encryption}.
+
+\subsection{The nonce: never the same stream twice}
+If two texts are mixed with the same stream, an attacker who has both results can remove the stream and learn how the texts differ. So every write needs a different \textbf{nonce}, a number used once. It is not secret.
+
+XChaCha20 has a 24-byte nonce. That is so large that a random one will not repeat in practice. With the more common 12 bytes one would have to count, and a counter can go wrong, for example when a computer is restored from a copy.
+
+\subsection{Facts next to the lock}
+The vault file has three lines: what it is, a small header, and the locked text. The header must be readable before the vault can be opened, because it says \emph{how} to open it. So it cannot be encrypted. But it must not be changed either.
+
+The answer is \textbf{additional authenticated data}: the tag also covers the first two lines. Everybody can read them, and nobody can change them without breaking the lock.
+
+\subsection{Where the key lives}
+A locked box is worth as much as the hiding place of its key. There are two choices:
+\begin{itemize}[nosep]
+\item \textbf{The keychain} of the operating system keeps the random key and gives it out while you are logged in. This is the default.
+\item \textbf{A passphrase.} People choose guessable ones, and a computer can try billions. So the passphrase goes through \textbf{scrypt}, which is slow on purpose and needs a lot of memory. One try takes you a second. A billion tries take an attacker a very long time.
+\end{itemize}
+
+\begin{limit}{What the vault does not protect against}
+A program that runs \emph{as you} can ask the keychain, just as onceenv does. The vault protects a stolen disk, a leaked backup or a copied file. It does not protect a computer that is already infected.
+\end{limit}
+
+\subsection{The attack with an honest file}\label{rollback}
+Suppose that you replaced a leaked key last week. An attacker who can write to your disk puts back the vault from two weeks ago. It is genuine: right key, right tag. Your program now uses the leaked key again.
+
+This is a \textbf{rollback}. No encryption notices it, because nothing was forged. The only defence is a memory outside the file: a counter that goes up with each write. The vault carries its number, and the keychain remembers the highest one seen.
+
+\subsection{Two keys: a lock that everybody may have}
+To send a secret to Sam, a shared key would first have to reach Sam, which is the same problem again. \textbf{Public-key encryption} solves it with a pair: a \emph{public} key that can only lock, and a \emph{private} key that can open. Sam's public key may stand in a chat for all to see.
+
+The usual method, \textbf{X25519}, rests on a problem about points on a curve. It is easy to go one way, and nobody knows a fast way back for an ordinary computer. A large \emph{quantum} computer could go back quickly (Shor's method, 1994). None exists today.
+
+Does that matter now? For us, yes. The team file lies in git, often for years. Somebody can copy it today and open it when such a computer exists: \textbf{harvest now, decrypt later}.
+
+\subsection{Lattices: hiding a secret in small errors}\label{lattice}
+Here is the idea of lattice encryption, with numbers small enough to check by hand. All sums ``wrap around'' at 97, like hours on a clock with 97 hours.
+
+Sam's secret is three numbers: $s=(5,11,3)$. Sam publishes four rows of random numbers. For each row Sam also publishes the row times the secret, \textbf{plus a small error}:
+
+\begin{center}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Row (public) & Row $\cdot\ s$, wrapped & Error (secret) & Published\\\midrule
+$14,\ 33,\ 71$ & 64 & $+1$ & \textbf{65}\\
+$60,\ 8,\ 25$ & 75 & $-1$ & \textbf{74}\\
+$47,\ 90,\ 12$ & 0 & $+2$ & \textbf{2}\\
+$81,\ 29,\ 52$ & 7 & $0$ & \textbf{7}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Without the errors} this would be school algebra: three unknowns, four equations, done. \textbf{With the errors} each equation is slightly wrong, and nobody says by how much. The usual method multiplies and subtracts equations, which makes small errors large, until nothing is left of the answer. This problem is called \textbf{Learning With Errors}.
+
+\textbf{Locking one bit for Sam.} You pick some rows at random, say the first and the third, and add them up: rows $(61,26,83)$, results $65+2=67$. To send a 0, send that. To send a 1, add half of the clock, 48: you get $67+48=115$, which wraps to 18.
+
+\textbf{Opening.} Sam computes $(61,26,83)\cdot s$, which wraps to 64, and subtracts it:
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Sent & Subtract 64 & Close to & Bit\\\midrule
+67 & 3 & 0 & \textbf{0}\\
+18 & $-46$, which is 51 & 48 & \textbf{1}\\
+\bottomrule
+\end{tabular}
+\end{center}
+The 3 that is left over is the sum of the two small errors, $1+2$. It is too small to confuse 0 with 48. \textbf{The errors stop the attacker, and do not disturb Sam.} That is the whole trick.
+
+\emph{Why ``lattice''?} All sums of the public rows form a regular grid of points in many dimensions. The published numbers are a point \emph{near} the grid, and finding the secret means finding the nearest grid point. In two dimensions you see it at once. In many hundreds, nobody knows a fast way, not even with a quantum computer.
+
+\begin{center}
+\begin{tikzpicture}[scale=.62]
+\clip(-.6,-.5)rectangle(11.4,4.6);
+\foreach\i in{-4,...,9}\foreach\j in{-2,...,6}\fill[gray!70](\i*1.4+\j*.55,\j*1.15+\i*.18)circle(2pt);
+\draw[ink,thick](6.15,1.87)circle(6pt);\fill[warn](6.45,2.25)circle(3.4pt);
+\node[font=\scriptsize,warn,fill=white,inner sep=1pt]at(8.35,2.3){published point};
+\node[font=\scriptsize,ink,fill=white,inner sep=1pt]at(3.95,1.8){nearest: the secret};
+\end{tikzpicture}
+\end{center}
+
+\textbf{The real thing} is called ML-KEM-768 (standard FIPS 203, 2024). It works with a clock of 3329 and with polynomials of 256 numbers in place of single numbers, which makes keys smaller and the arithmetic fast. It does not send your text, but a random key, which then locks the text with symmetric encryption.
+
+\subsection{Hybrid: both locks, not either}
+Lattice encryption is young. X25519 has been studied for decades, but would fall to a quantum computer. So onceenv locks with \textbf{both at once}. An attacker has to break both.
+
+\begin{center}
+\begin{tabular}{@{}L{52mm}L{45mm}L{45mm}@{}}
+\toprule
+If this happens & X25519 alone & Hybrid\\\midrule
+Someone builds a large quantum computer & open & \textbf{safe}, ML-KEM holds\\
+Someone finds a flaw in ML-KEM & safe & \textbf{safe}, X25519 holds\\
+Both & open & open\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Signatures: who said it}
+Locking says who can read. It does not say who \emph{wrote}: Sam's public key is public, so anybody can lock something for Sam. A \textbf{signature} is the reverse. Only the private key can make it, and everybody can check it with the public one.
+
+onceenv signs with Ed25519 \emph{and} with ML-DSA-65, the lattice method, and requires both. The price is size: an Ed25519 signature has 64 bytes, the lattice one 3,309.
+
+\subsection{Is it really Sam's key?}
+All of this fails if the key you got is not Sam's. Somebody in the chat could replace it with their own and pass everything on, reading along. This is the \textbf{person in the middle}, and no mathematics inside the chat can exclude it.
+
+So each identity has a \textbf{fingerprint} of 25 characters, a short form of all its public keys. Sam reads it to you by voice, and you \emph{type} it. Why so long? An attacker can create keys on their own computer until one has the same fingerprint. With 6 digits this takes a moment. With 125 bits it is out of reach.
+
+\section{How it is implemented}
+
+\subsection{Locking the vault}
+\gocode{phase1/seal.txt}{vault.go: \code{aad} is the readable header. \code{Seal} puts the tag over both.}
+The nonce is written in front of the locked text, since it is needed for opening and is not secret.
+
+\subsection{Writing without a dangerous moment}
+\gocode{phase1/atomic.txt}{fsx.go: the new file is complete before it takes the old one's place.}
+\code{Sync} waits until the data is on the disk and not only in memory. \code{Rename} then swaps the names in one step. A crash leaves the old vault or the new one, never half of each. Afterwards the folder is synced too, because the name is stored there.
+
+\subsection{Noticing an old vault}
+\gocode{phase1/counter.txt}{vault.go: first the file, then the counter.}
+\gocode{phase1/rollback.txt}{vault.go: an older number than the remembered one is refused.}
+The order matters. If we stop between the two steps, the file is \emph{ahead} of the counter, which is allowed. The other way round, a crash would leave a good vault that looks rolled back, and you would be locked out by your own safety check.
+
+\subsection{Trusting the keychain, but checking}
+\gocode{phase1/readback.txt}{keys.go}
+Some Linux sessions accept a key and forget it at logout. Without this key the vault can never be opened, so the key is read back before anything depends on it.
+
+\subsection{Locking a value for several people}
+\gocode{phase1/hybrid.txt}{identity.go: one recipient for each person who may read.}
+The value is locked \emph{once}, with a random key. That small key is then locked separately for each reader. We measured a short value: 1,723 bytes for one reader, 3,280 for two, 4,837 for three. Each person adds 1,557 bytes, almost all of it lattice.
+
+This also explains why removing somebody is work. Their copy of the small key cannot be taken back, so the value is locked again with a new one for those who stay.
+
+\subsection{Not only the right value, but the right place}
+\gocode{phase1/payload.txt}{team.go: this is what gets locked, and not the value alone.}
+Suppose that only the value were locked. Someone who can edit the file could swap two locked texts, so that the test key appears under the name of the real one. Both would open without an error. With team, name and version \emph{inside}, a text in the wrong place gives itself away. \code{Pad} fills the length up to a multiple of 64, so that the size does not tell a short password from a long key.
+
+\subsection{Both signatures or none}
+\gocode{phase1/verify.txt}{identity.go: two checks, and each can only say no.}
+\code{bind} puts the purpose in front of the message. A signature made to change a team cannot be used as a request to a server, although the key is the same. This is called \textbf{domain separation}.
+
+\subsection{The fingerprint covers every key}
+\gocode{phase1/id.txt}{identity.go: the length comes before each part.}
+Why the lengths? Without them, the parts \code{ab}+\code{c} and \code{a}+\code{bc} would give the same hash, and somebody could move bytes from one key into the next. The name ``Sam'' is \emph{not} covered. It is only a label, so never trust the name alone.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{56mm}L{94mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+One byte of the vault changed & Refused; the tag does not fit\\
+The number in the header raised & Refused; the tag covers the header\\
+One extra space in the header & Refused too; the exact bytes count, not the meaning\\
+Old vault put back & Refused, with the command that accepts it if you did it yourself\\
+Crash between file and counter & Opens; the file may be ahead\\
+Two programs write at once & One waits for the other (a lock file), and nothing is lost\\
+A change fails half way & The file and the memory stay as they were\\
+Passphrase changed & New main key, new vault ID; the old passphrase opens nothing\\
+No usable keychain & An error at the start and not later\\
+Sam's identity broken into lines by a chat app & Line breaks are ignored\\
+An unknown field in a team entry & The whole file is refused. It may be a restriction that this version does not know\\
+\bottomrule
+\end{longtable}
+
+\section{How it is tested, and what that proves}
+All tests ran on 24 December 2026 and passed, also with Go's race detector, which finds two threads touching the same data.
+
+\begin{longtable}{@{}L{44mm}L{106mm}@{}}
+\toprule Test & How it works\\\midrule\endhead
+\code{TestRoundTripAnd\-Permissions} & Writes a value, opens the vault anew and compares. Then it reads \emph{every} file in the folder: none may contain the value or be readable by other users\\
+\code{TestTamperedVault} & Takes a good vault and damages it in five ways, one at a time. Each must be refused\\
+\code{TestRollback} & Keeps a copy, changes the value, puts the copy back. Opening must fail with exactly the rollback error, so that no other error can pass for it\\
+\code{TestCrashBetween\-FileAndCounter} & Lowers the counter by hand, which is the state after a crash at that moment. The vault must open\\
+\code{TestConcurrentWriters} & Eight writers add one value each. All nine values must be there, and nobody may see a false rollback alarm\\
+\code{TestIdentity} & Swaps each of the four public keys in turn. Each time the fingerprint must change. Then it leaves out one signature of the two, which must fail\\
+\code{TestWhoCanRead} & The person without access does not ask politely: the test uses their real key on \emph{all} locked texts in the file\\
+\code{TestRemovedMember} & After a removal the old key opens nothing in the new file. It also checks that the \emph{old} copy still opens, so the limit is on record\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{What these tests do not prove}
+The vault tests use a \emph{pretend} keychain. The real ones on macOS and Linux are not in the suite. DESIGN.md also mentions a run in which the program was killed 25 times during vault writes. That run was done by hand, and no test repeats it. And no outside expert has looked at the design.
+\end{limit}
+
+\section{Mistakes made on the way}
+Both are recorded in DESIGN.md; they happened before this notebook.
+\begin{enumerate}[nosep]
+\item \textbf{A false alarm.} At first only writers took the lock. A reader could see the old file and the new counter, and report a rollback that never happened. File and counter belong together, so they are now read together.
+\item \textbf{A form that gave more than it showed.} The first web form for changing a person's access opened empty. Pressing Save removed their limits. It was found by using it, not by a test.
+\end{enumerate}
+
+\section{What is still missing}
+\begin{itemize}[nosep]
+\item A repeatable crash test for the vault, and one run on real keychains.
+\item If a quantum computer and a flaw in lattices came together, both locks would open. A third method, built on another problem, would help once it is standardised. The identity names its set of methods, so they can be exchanged.
+\item Names of keys and people in the team file are readable. Only values are locked.
+\item A backup needs its own passphrase. Without a backup, a lost keychain means a lost vault.
+\end{itemize}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why does a correct tag not protect against an old vault?
+\item In the small lattice example, what would happen if the errors were as large as 30?
+\item Why is the vault itself \emph{not} locked with lattice encryption?
+\item Why must the value be locked again when somebody leaves, and why is that still not enough?
+\item Why is the counter raised after the file is written, and not before?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item The old vault was made with the right key. Nothing is forged, so nothing looks wrong. Only a memory outside the file helps.
+\item The sum of the errors could come nearer to 48 than to 0, and Sam would read the wrong bit. Errors must be large enough to stop the attacker and small enough for Sam.
+\item Nobody has to receive its key: the same person locks and opens. Known quantum attacks on symmetric encryption are weak, and a 256-bit key leaves plenty of room.
+\item Otherwise their key would open the file again tomorrow. But they may have written the value down, so it must also be replaced at the provider.
+\item A crash in between would leave a counter that is ahead of a good file, and the vault would refuse itself.
+\end{enumerate}
+\end{idea}
+
+\section{Read more}
+\begin{itemize}[nosep]
+\item FIPS 203, ML-KEM: \url{https://csrc.nist.gov/pubs/fips/203/final}
+\item FIPS 204, ML-DSA: \url{https://csrc.nist.gov/pubs/fips/204/final}
+\item The \code{age} file format: \url{https://github.com/C2SP/C2SP/blob/main/age.md}
+\item Learning With Errors, O. Regev, 2005: \url{https://dl.acm.org/doi/10.1145/1060590.1060603}
+\end{itemize}

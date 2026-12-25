@@ -1,0 +1,11 @@
+func Seal(data []byte, to ...*Public) ([]byte, error) {
+  var rs []age.Recipient
+  for _, p := range to {
+    r, err := age.ParseHybridRecipient(p.Age)
+    if err != nil {
+      return nil, err
+    }
+    rs = append(rs, r)
+  }
+  var buf bytes.Buffer
+  w, err := age.Encrypt(&buf, rs...)

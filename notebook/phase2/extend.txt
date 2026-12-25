@@ -1,0 +1,8 @@
+seq, h := cur.Head()
+if !next.Contains(seq, h) {
+  return errNotExtension
+}
+if n, _ := next.Head(); n == seq {
+  return nil // the same log names the same ciphertexts
+}
+return s.write(next)

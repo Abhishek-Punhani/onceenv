@@ -1,0 +1,5 @@
+// The line break comes first, so that half a line from a full disk or a crash
+// cannot spoil the line after it.
+if _, err := fmt.Fprintf(n.f, "\n%d %s\n", t.Unix(), k); err != nil {
+  return false
+}

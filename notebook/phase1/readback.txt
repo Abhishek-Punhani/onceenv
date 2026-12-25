@@ -1,0 +1,10 @@
+// Read it back: some Linux sessions accept a write into a store that
+// vanishes, and losing this key loses the vault.
+got, err := kcGet(KeychainService(), vaultID)
+if err != nil {
+  return err
+}
+if got != base64.StdEncoding.EncodeToString(master) {
+  return errors.New("the OS keychain did not return what was stored")
+}
+return nil

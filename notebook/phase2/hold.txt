@@ -1,0 +1,3 @@
+// This runs after the answer is sent, so an answer that nobody reads counts too.
+defer func() { s.open.leave(e.held) }()
+body, err := s.work(w, r, e, ip, h)
