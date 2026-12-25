@@ -98,5 +98,5 @@ jobs:
           mkdir /tmp/web && git archive --prefix=onceenv-main/ -o /tmp/web/main.tar.gz HEAD && cp install.sh /tmp/web/
           python3 -m http.server 8000 --bind 127.0.0.1 --directory /tmp/web & sleep 1
           docker run --rm --network host -v "$PWD/examples/install/user.sh:/user.sh:ro" "$IMAGE" sh -euc '
-            if command -v apt-get >/dev/null; then apt-get update -q >/dev/null; apt-get install -qy curl ca-certificates >/dev/null; else dnf install -qy tar gzip >/dev/null; fi
+            if command -v apt-get >/dev/null; then apt-get update -q >/dev/null; apt-get install -qy curl ca-certificates >/dev/null; else dnf install -qy tar gzip util-linux shadow-utils >/dev/null; fi
             useradd -m -s /bin/bash me; exec su me -c "sh /user.sh http://127.0.0.1:8000"'
