@@ -1,0 +1,8 @@
+apiVersion: v2
+name: onceenv-hub
+description: The onceenv hub. It stores locked values and signed changes, and cannot read or change them.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/Abhishek-Punhani/onceenv

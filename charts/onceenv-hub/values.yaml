@@ -1,0 +1,48 @@
+# The address people, clusters and programs use, scheme and host only. Every request
+# is signed for it, so set it right the first time.
+publicUrl: ""          # https://secrets.example.com
+
+# Who may create projects: the fingerprint from `onceenv id`.
+owners: []
+
+tls:
+  # A Secret with tls.crt and tls.key for the host in publicUrl, for example from
+  # cert-manager. The hub notices a renewed certificate by itself.
+  secretName: ""
+  # Instead: an ingress does TLS. Only https then, and no grpc or wire.
+  behindProxy: false
+  trustedProxies: []   # needed with behindProxy: the addresses of the ingress, 10.0.0.0/8
+
+# Two more ways for clusters to connect. Both need tls.secretName.
+grpc: { enabled: true, port: 9443 }
+wire: { enabled: true, port: 9444 }
+
+service:
+  type: ClusterIP      # LoadBalancer to reach it from other clusters
+  port: 443
+  annotations: {}
+  # Local keeps the caller's address, which the limits against strangers need.
+  externalTrafficPolicy: Local
+
+storage:
+  size: 5Gi
+  className: ""        # empty: the cluster's default
+  existingClaim: ""
+  # Deleting the release does not delete the history. Delete the claim by hand.
+  keep: true
+
+limits: {}             # see onceenv-server.toml, for example { changes: 5000 }
+extraConfig: ""        # more settings in TOML, for example [[oidc]] tables
+
+image:
+  repository: ghcr.io/abhishek-punhani/onceenv-server
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 512Mi }
+nodeSelector: {}
+tolerations: []
+affinity: {}

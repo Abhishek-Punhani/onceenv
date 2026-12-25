@@ -1,0 +1,11 @@
+The hub answers at {{ .Values.publicUrl }} once that name points at the Service
+{{ include "hub.name" . }}. From your project folder:
+
+  onceenv server set {{ .Values.publicUrl }}
+  onceenv server push --create --env prod
+
+Back up the volume: it holds the only full copy of the history besides your team's
+laptops. It has no readable value in it.
+{{- if .Values.storage.keep }}
+`helm uninstall` leaves the volume claim. Delete it by hand if you mean to.
+{{- end }}

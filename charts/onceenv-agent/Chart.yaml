@@ -1,0 +1,8 @@
+apiVersion: v2
+name: onceenv-agent
+description: Brings secrets from your onceenv hub into this cluster as normal Kubernetes Secrets.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/Abhishek-Punhani/onceenv

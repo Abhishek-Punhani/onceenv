@@ -1,0 +1,72 @@
+{{- if has .Release.Namespace .Values.namespaces }}
+{{- fail (printf "%s holds the agent's own key: apps, and their Secrets, belong in another namespace. Install with -n onceenv --create-namespace" .Release.Namespace) }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: onceenv-agent
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+---
+# Empty: the agent makes its key here and puts it in. So it needs no right to create
+# Secrets in this namespace, and the key never leaves the cluster.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: onceenv-agent
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "agent.role" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [onceenv-agent]
+    verbs: [get, update, patch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [onceenv-config]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "agent.role" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ include "agent.role" . }} }
+subjects:
+  - { kind: ServiceAccount, name: onceenv-agent, namespace: {{ .Release.Namespace }} }
+{{- range .Values.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "agent.role" $ }}
+  namespace: {{ . }}
+  labels: {{- include "agent.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, create, update, delete]
+  {{- if $.Values.allowRestart }}
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, patch]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "agent.role" $ }}
+  namespace: {{ . }}
+  labels: {{- include "agent.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ include "agent.role" $ }} }
+subjects:
+  - { kind: ServiceAccount, name: onceenv-agent, namespace: {{ $.Release.Namespace }} }
+{{- end }}

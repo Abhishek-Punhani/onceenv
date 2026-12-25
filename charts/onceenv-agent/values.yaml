@@ -1,0 +1,23 @@
+# Where the agent may write Secrets, and nowhere else. These namespaces must exist.
+# The agent's own namespace cannot be one of them: it holds the agent's key.
+namespaces: []
+
+# Let the agent restart Deployments when their secret changes. Kubernetes has no
+# right for "restart" alone, so this also lets it change what runs there.
+allowRestart: false
+
+image:
+  repository: ghcr.io/abhishek-punhani/onceenv-agent
+  tag: ""              # empty: the version of this chart. On the command line, use --set-string
+  digest: ""           # sha256:...  better than a tag, because nobody can move it
+  pullPolicy: IfNotPresent
+imagePullSecrets: []   # - name: my-registry
+
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 128Mi }
+
+networkPolicy: true    # nothing may connect to the agent. It only calls out.
+nodeSelector: {}
+tolerations: []
+affinity: {}

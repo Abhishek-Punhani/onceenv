@@ -1,0 +1,141 @@
+{{- if .Values.tls.behindProxy }}
+{{- if not .Values.tls.trustedProxies }}{{ fail "tls.behindProxy needs tls.trustedProxies, the addresses of your ingress. Without them one stranger can use up the requests of everyone" }}{{ end }}
+{{- else if not .Values.tls.secretName }}
+{{- fail "set tls.secretName to a Secret with tls.crt and tls.key, or tls.behindProxy if an ingress does TLS" }}
+{{- end }}
+{{- $name := include "hub.name" . }}
+{{- $more := not .Values.tls.behindProxy }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "hub.labels" . | nindent 4 }}
+data:
+  onceenv-server.toml: |
+    {{- include "hub.config" . | nindent 4 }}
+{{- if not .Values.storage.existingClaim }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "hub.labels" . | nindent 4 }}
+  {{- if .Values.storage.keep }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.storage.className }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests: { storage: {{ .Values.storage.size }} }
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "hub.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  {{- if ne .Values.service.type "ClusterIP" }}
+  externalTrafficPolicy: {{ .Values.service.externalTrafficPolicy }}
+  {{- end }}
+  selector: {{- include "hub.select" . | nindent 4 }}
+  ports:
+    - { name: https, port: {{ .Values.service.port }}, targetPort: https }
+    {{- if and $more .Values.grpc.enabled }}
+    - { name: grpc, port: {{ .Values.grpc.port }}, targetPort: grpc }
+    {{- end }}
+    {{- if and $more .Values.wire.enabled }}
+    - { name: wire, port: {{ .Values.wire.port }}, targetPort: wire }
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "hub.labels" . | nindent 4 }}
+spec:
+  replicas: 1 # one hub writes the files. Apps and clusters keep working while it restarts.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "hub.select" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "hub.labels" . | nindent 8 }}
+      annotations:
+        onceenv.dev/config: {{ include "hub.config" . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false # it never talks to Kubernetes
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: hub
+          image: {{ include "hub.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["-config", "/etc/onceenv/onceenv-server.toml"]
+          ports:
+            - { name: https, containerPort: 8443 }
+            {{- if and $more .Values.grpc.enabled }}
+            - { name: grpc, containerPort: 9443 }
+            {{- end }}
+            {{- if and $more .Values.wire.enabled }}
+            - { name: wire, containerPort: 9444 }
+            {{- end }}
+          {{- $probe := dict "path" "/healthz" "port" "https" "scheme" (ternary "HTTP" "HTTPS" .Values.tls.behindProxy) }}
+          readinessProbe:
+            httpGet: {{- toYaml $probe | nindent 14 }}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {{- toYaml $probe | nindent 14 }}
+            periodSeconds: 20
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: config, mountPath: /etc/onceenv, readOnly: true }
+            {{- if $more }}
+            - { name: tls, mountPath: /etc/onceenv-tls, readOnly: true }
+            {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: {{ .Values.storage.existingClaim | default $name }} }
+        - name: config
+          configMap: { name: {{ $name }} }
+        {{- if $more }}
+        - name: tls
+          secret: { secretName: {{ .Values.tls.secretName }}, defaultMode: 0440 }
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

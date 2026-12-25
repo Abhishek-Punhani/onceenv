@@ -1,0 +1,8 @@
+The agent runs, but it can read nothing yet. From your project folder, with kubectl
+pointing at this cluster:
+
+  onceenv cluster add NAME --env prod --installed --agent-namespace {{ .Release.Namespace }}
+  onceenv target set app --env prod --cluster NAME --namespace {{ first .Values.namespaces }} --secret app --keys KEY,...
+
+`helm uninstall` also deletes the agent's key. The Secrets it wrote stay, so apps keep running.
+Kubernetes keeps Secrets in plain text unless you turn on encryption at rest. Please do.
