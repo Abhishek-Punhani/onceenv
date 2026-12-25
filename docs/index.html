@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>onceenv: set a secret once, use it everywhere</title>
+<meta name="description" content="One encrypted home for the secrets of all your projects, your team and your clusters. No more copies of .env. Free and open source, for macOS and Linux.">
+<meta property="og:title" content="onceenv">
+<meta property="og:description" content="Set a secret once. Use it everywhere. One encrypted home for the secrets of all your projects.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://abhishek-punhani.github.io/onceenv/">
+<meta property="og:image" content="https://abhishek-punhani.github.io/onceenv/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@500;600&display=swap">
+
+<style>
+:root{color-scheme:dark;--bg:#0a0a0a;--ink:#fafafa;--muted:#a3a3a3;--line:rgba(255,255,255,.1);--card:#171717;--navy:#0b1220;--indigo:#a5b4fc;--ok:#6ee7b7;--serif:"Playfair Display",Georgia,serif;--mono:ui-monospace,SFMono-Regular,Menlo,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:var(--serif);font-weight:600;letter-spacing:-.01em;margin:0;text-wrap:balance}
+p{margin:0;text-wrap:pretty}a{color:inherit}button,input{font:inherit;color:inherit}code{font-family:var(--mono);font-size:.9em}
+:focus-visible{outline:3px solid #818cf8;outline-offset:3px;border-radius:6px}
+.wrap{width:100%;max-width:1280px;margin-inline:auto;padding-inline:clamp(18px,3vw,32px)}
+section{padding-block:clamp(64px,8vw,104px)}section:not(.hero)+section{padding-top:0}
+
+header{position:fixed;inset:0 0 auto;z-index:9;background:rgba(12,15,34,.55);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;height:64px}
+.brand{display:flex;align-items:center;gap:11px;font:600 clamp(21px,2.4vw,28px)/1 var(--serif);text-decoration:none}.brand img{width:32px;height:32px}
+nav{display:flex;gap:26px;font:500 18px/1 var(--serif)}nav a{text-decoration:none;color:rgba(255,255,255,.9);padding-block:14px}nav a:hover{color:#fff;text-decoration:underline;text-underline-offset:6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:8px;border:0;background:var(--navy);color:#fff;font-weight:500;font-size:15px;text-decoration:none;white-space:nowrap;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}.btn:hover{background:#1a2744}
+.pill{border-radius:99px;background:linear-gradient(90deg,#3730a3,#2b6cb0);box-shadow:0 10px 30px -12px rgba(43,108,176,.7),inset 0 0 0 1px rgba(255,255,255,.1)}.pill:hover{background:linear-gradient(90deg,#4338ca,#347fce)}
+.ghost{border-radius:99px;background:none;box-shadow:none;border:1px solid rgba(255,255,255,.25)}.ghost:hover{background:rgba(255,255,255,.08)}
+
+.hero{position:relative;min-height:min(100svh,1080px);padding:0;display:grid;grid-template-rows:auto 1fr;overflow:hidden;isolation:isolate}
+.hero::before{content:"";position:absolute;inset:0;z-index:-2;background:url(hero.svg) 50% 100%/cover}
+.hero::after{content:"";position:absolute;inset:auto 0 0;height:150px;z-index:-1;background:linear-gradient(transparent,var(--bg))}
+.hero .top{padding-top:clamp(92px,11.5vh,126px);text-align:center;display:grid;justify-items:center;gap:16px}
+.hero h1{font-size:clamp(38px,5.4vw,64px);font-weight:500;line-height:1.08;text-shadow:0 2px 18px rgba(11,18,32,.45)}
+.hero .top p{max-width:640px;text-wrap:balance;font-size:clamp(17px,1.5vw,19px);color:rgba(255,255,255,.94);text-shadow:0 1px 10px rgba(11,18,32,.7)}
+.cmd{display:flex;align-items:center;gap:8px;max-width:100%;padding:6px 6px 6px 18px;border-radius:12px;background:rgba(9,13,24,.88);border:1px solid rgba(255,255,255,.16);text-align:left}
+.cmd code{overflow-x:auto;white-space:nowrap;font:14px/2.4 var(--mono);scrollbar-width:none}.cmd code::-webkit-scrollbar{display:none}
+.cmd button{flex:none;min-width:76px}
+.fine{font-size:14px!important}
+
+/* One secret, and the places that use it. */
+.once{align-self:end;justify-self:center;width:min(720px,calc(100% - 32px));margin-bottom:clamp(48px,8vh,84px);padding:18px 20px;border-radius:16px;background:rgba(9,13,24,.86);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 80px -20px rgba(0,0,0,.7);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.once .key{display:flex;justify-content:space-between;gap:16px;font:600 clamp(14px,1.6vw,17px)/1.4 var(--mono)}.dots{color:var(--indigo);letter-spacing:.14em}
+.places{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.places span{padding:9px 12px;border-radius:10px;background:rgba(255,255,255,.06);border:1px solid transparent;font-size:14px;color:#d4d4d4;transition:.3s}.places small{display:block;color:var(--muted);font-size:12px;transition:.3s}
+.places .new{background:rgba(16,185,129,.13);border-color:rgba(110,231,183,.4);color:#fff}.places .new small{color:var(--ok)}
+
+.head{max-width:760px;margin:0 auto clamp(32px,4vw,48px);text-align:center;display:grid;gap:12px;justify-items:center}
+.head h2{font-size:clamp(29px,3.4vw,40px);line-height:1.15}.head p{color:var(--muted);text-wrap:balance}
+.head::after{content:"";width:96px;height:1px;background:var(--line);margin-top:18px}
+.tag{padding:4px 13px;border-radius:99px;background:rgba(99,102,241,.14);color:var(--indigo);font-size:13px;font-weight:500}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px}
+.card{padding:26px;border:1px solid var(--line);border-radius:14px;background:var(--card);transition:transform .2s}.card:hover{transform:translateY(-2px)}
+.card svg{width:40px;height:40px;padding:10px;border-radius:10px;background:rgba(99,102,241,.14);stroke:var(--indigo);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;margin-bottom:18px}
+.card h3{font-size:20px;margin-bottom:8px}.card p{color:var(--muted);font-size:15px}
+.shot{margin:0}.shot img{display:block;width:100%;height:auto;border-radius:16px;border:1px solid var(--line);box-shadow:0 30px 100px -20px rgba(67,56,202,.45)}.shot figcaption{margin:16px auto 0;max-width:64ch;text-align:center;color:var(--muted);font-size:14px}
+
+.play{display:grid;grid-template-columns:320px minmax(0,1fr);border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--card)}
+.ctl{padding:28px;display:grid;gap:16px;align-content:center;border-right:1px solid var(--line)}
+.ctl label{display:grid;gap:6px;font-size:14px;color:#d4d4d4}.ctl input[type=text]{height:46px;padding:0 13px;border:1px solid var(--line);border-radius:8px;background:#262626;width:100%;font-family:var(--mono);font-size:14px}
+.ctl .check{display:flex;align-items:center;gap:10px;min-height:44px}.check input{width:20px;height:20px;accent-color:#818cf8}
+.files{padding:24px;display:grid;grid-template-columns:1fr 1fr;gap:16px;background:radial-gradient(700px circle at 100% 0,rgba(67,56,202,.28),transparent 65%)}
+.file{padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:rgba(9,13,24,.75)}.file b{display:block;font-size:14px;margin-bottom:8px}.file code{display:block;font-size:13px;line-height:1.7;overflow-wrap:anywhere;color:#c7c7d1}.file mark{background:rgba(99,102,241,.28);color:#fff;border-radius:4px;padding:1px 3px}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:clamp(28px,5vw,64px);align-items:center}
+.two h2{font-size:clamp(28px,3vw,38px);line-height:1.15;margin:14px 0 14px}.two>div>p{color:var(--muted)}
+.steps{list-style:none;margin:36px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}.two .steps{grid-template-columns:1fr;gap:18px;margin-top:26px}
+.steps b{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#4f46e5;font-size:15px;margin-bottom:14px}.two .steps li{display:grid;grid-template-columns:34px 1fr;gap:0 16px}.two .steps b{grid-row:span 2;margin:0}
+.steps h3{font-size:20px;margin-bottom:6px}.steps p{color:var(--muted);font-size:15px}
+#install .cmd{width:fit-content;margin-inline:auto;background:#171717}
+.flow{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:18px;align-items:center}.flow i{font-style:normal;font-size:26px;color:#818cf8}.flow .card{height:100%}
+.note{margin-top:20px;text-align:center;color:var(--muted);font-size:14px}
+.safe{border-collapse:collapse;width:100%;max-width:920px;margin-inline:auto;font-size:15px}.safe th{text-align:left;color:var(--muted);font-weight:500;font-size:13px}.safe td,.safe th{padding:15px 18px;border-bottom:1px solid var(--line);vertical-align:top}.safe td:first-child{width:42%;font-weight:500}.safe td+td{color:#d4d4d4}.safe .y td:first-child{box-shadow:inset 3px 0 #34d399}.safe .n td:first-child{box-shadow:inset 3px 0 #f59e0b}
+.warn{max-width:920px;margin:24px auto 0;padding:16px 20px;border:1px solid rgba(245,158,11,.4);background:rgba(245,158,11,.08);border-radius:14px}
+
+.faq{max-width:800px;margin-inline:auto}
+details{border-bottom:1px solid var(--line)}summary{cursor:pointer;padding:18px 32px 18px 0;font-weight:500;position:relative;list-style:none}summary::-webkit-details-marker{display:none}
+summary::after{content:"+";position:absolute;right:4px;top:14px;font-size:22px;color:var(--muted)}details[open] summary::after{content:"\2013"}
+details p{color:var(--muted);padding-bottom:20px;max-width:68ch}
+.cta{padding:clamp(28px,4vw,48px);border:1px solid var(--line);border-radius:18px;background:radial-gradient(700px circle at 100% -20%,rgba(79,70,229,.45),transparent 65%),radial-gradient(600px circle at 0 120%,rgba(43,108,176,.32),transparent 60%),rgba(255,255,255,.03)}
+.cta h2{font-size:clamp(27px,3vw,36px)}.cta p{margin:10px 0 24px;color:rgba(255,255,255,.85);max-width:60ch}.cta div{display:flex;flex-wrap:wrap;gap:12px}
+footer{border-top:1px solid var(--line);background:rgba(11,18,32,.5);padding-block:40px;text-align:center;color:rgba(255,255,255,.75);font-size:14px}footer p+p{margin-top:12px}
+@media(max-width:1000px){.cards{grid-template-columns:1fr 1fr}.play,.two{grid-template-columns:1fr}.ctl{border-right:0;border-bottom:1px solid var(--line)}}
+@media(max-width:760px){nav{display:none}.steps{grid-template-columns:1fr}.flow{grid-template-columns:1fr;justify-items:center}.flow .card{width:100%}.flow i{transform:rotate(90deg)}.files{grid-template-columns:1fr;padding:16px}.places{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.hero .top{padding-top:88px;gap:14px}.cards{grid-template-columns:1fr}.cmd code{font-size:13px}.safe td,.safe th{padding:13px 12px}}
+@media(max-height:700px){.hero .fine{display:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.places span,.places small,.card{transition:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="#top"><img src="icon.svg" alt="">onceenv</a>
+  <nav aria-label="Main"><a href="#features">Features</a><a href="#app">The app</a><a href="#clusters">Clusters</a><a href="#safety">Safety</a><a href="#install">Install</a></nav>
+  <a class="btn" href="https://github.com/Abhishek-Punhani/onceenv">GitHub</a>
+</div></header>
+
+<main id="top">
+<section class="hero">
+  <div class="top wrap">
+    <h1>Set a secret once.</h1>
+    <p>One encrypted home for the secrets of all your projects, your team and your clusters. No more copies of .env.</p>
+    <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Abhishek-Punhani/onceenv/main/install.sh | sh</code><button class="btn" type="button">Copy</button></div>
+    <p class="fine">macOS and Linux. No account, no tracking. A preview: use it with test secrets only.</p>
+  </div>
+  <div class="once" id="once" aria-hidden="true">
+    <div class="key"><span>DB_PASSWORD</span><span class="dots">••••••••</span></div>
+    <div class="places"><span>shop / api<small>up to date</small></span><span>shop / web<small>up to date</small></span><span>blog<small>up to date</small></span><span>cluster eu<small>up to date</small></span></div>
+  </div>
+</section>
+
+<section id="features"><div class="wrap">
+  <div class="head"><span class="tag">Features</span><h2>What a .env file should have been</h2><p>Your programs still read normal environment variables. Only the files with secrets in them are gone.</p></div>
+  <div class="cards">
+    <div class="card"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><h3>One vault</h3><p>All values are in one encrypted file on your computer. Your system's keychain has the key.</p></div>
+    <div class="card"><svg viewBox="0 0 24 24"><path d="M4 5h6l2 2h8v12H4zM8 12h8M8 15.5h5"/></svg><h3>Made for monorepos</h3><p>Each folder keeps its own secrets and also gets those of the whole project.</p></div>
+    <div class="card"><svg viewBox="0 0 24 24"><path d="M8 4c-3 0-2 4-2 5s0 3-3 3c3 0 3 2 3 3s-1 5 2 5M16 4c3 0 2 4 2 5s0 3 3 3c-3 0-3 2-3 3s1 5-2 5"/></svg><h3>Templates</h3><p>Build a database address from its parts. When the password changes, the address follows.</p></div>
+    <div class="card"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></svg><h3>Replace everywhere</h3><p>A key leaked? Change it in every project and cluster at once, with undo.</p></div>
+    <div class="card"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5a3.5 3.5 0 0 1 0 6.5M18 14c2 1 3 3 3 6"/></svg><h3>Share with people</h3><p>Give one person one key, or a team a project. Only they can open it, and a signed history says who changed what.</p></div>
+    <div class="card"><svg viewBox="0 0 24 24"><path d="M3 3l18 18M10 6c7-1.5 11 6 11 6s-1 2-3 3.700M6 7.5C4 9 3 12 3 12s3.5 6.5 9 6.5c1.5 0 2.800-.4 4-1"/></svg><h3>Use without seeing</h3><p>Let someone call an API with your key without ever receiving it.</p></div>
+    <div class="card"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4"/></svg><h3>Leaks stopped early</h3><p>A check before each commit knows your real values, and keeps them out of git.</p></div>
+    <div class="card"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg><h3>Any language</h3><p>Start your program with onceenv run. There are small libraries for Node, Python and Go too.</p></div>
+  </div>
+</div></section>
+
+<section id="try"><div class="wrap">
+  <div class="head"><span class="tag">Try it</span><h2>Change it here. Look there.</h2><p>Type anything as the new password. Nothing leaves this page, and in the app you would see dots.</p></div>
+  <div class="play">
+    <form class="ctl" onsubmit="return false">
+      <label>DB_PASSWORD<input type="text" id="pw" value="blue/harbour 42" maxlength="28" autocomplete="off" spellcheck="false"></label>
+      <label class="check"><input type="checkbox" id="own">blog has its own</label>
+      <label class="check"><input type="checkbox" id="hide">Show dots, as in the app</label>
+    </form>
+    <div class="files" id="files" aria-live="polite"></div>
+  </div>
+</div></section>
+
+<section id="app"><div class="wrap">
+  <div class="head"><span class="tag">The app</span><h2>Every project, every folder, only dots</h2><p>Add a project by its folder. onceenv finds the .env files in it, nested ones too, and offers to take them in. You can copy a value, but never see it.</p></div>
+  <figure class="shot"><img src="project.jpg" width="1792" height="1152" loading="lazy" alt="The onceenv window. On the left are the folders of a project called shop. On the right are the secrets that the folder apps/api gets, all as dots"><figcaption>The app on a Mac, with invented secrets. The same app runs on Linux.</figcaption></figure>
+</div></section>
+
+<section id="replace"><div class="wrap two">
+  <figure class="shot"><img src="replace.jpg" width="1044" height="1032" loading="lazy" alt="A list of the places that have the key. Production is marked, and one cluster goes first"></figure>
+  <div><span class="tag">Replace a key</span><h2>A leaked key, gone from every place</h2><p>onceenv finds it in every project, also under another name and inside addresses.</p>
+  <ol class="steps">
+    <li><b>1</b><h3>Get the new one</h3><p>onceenv makes passwords of your own. For a provider such as Stripe, it opens their page and you paste the new key.</p></li>
+    <li><b>2</b><h3>See the places first</h3><p>Values that differ on purpose stay as they are. One cluster can go first.</p></li>
+    <li><b>3</b><h3>Know when you are done</h3><p>It says when the old key can be switched off, and when it cannot yet.</p></li>
+  </ol></div>
+</div></section>
+
+<section id="clusters"><div class="wrap">
+  <div class="head"><span class="tag">Kubernetes, experimental</span><h2>One change, in every cluster you choose</h2><p>You host one small hub. An agent in each cluster writes normal Kubernetes Secrets, so your apps stay as they are.</p></div>
+  <div class="flow">
+    <div class="card"><h3>Your computer</h3><p>Locks the value for the clusters that may have it, and signs the change.</p></div><i aria-hidden="true">→</i>
+    <div class="card"><h3>Your hub</h3><p>Passes it on. It has no key to open it, and cannot invent a change.</p></div><i aria-hidden="true">→</i>
+    <div class="card"><h3>Each cluster</h3><p>Checks the signature, opens the value, writes the Secret and reports back.</p></div>
+  </div>
+  <p class="note">If the hub is down, running apps do not notice. Only changes wait.</p>
+</div></section>
+
+<section id="safety"><div class="wrap">
+  <div class="head"><span class="tag">Safety</span><h2>What it protects, and what it does not</h2></div>
+  <table class="safe"><thead><tr><th>If someone …</th><th>Then</th></tr></thead><tbody>
+    <tr class="y"><td>listens on the network</td><td>They see that something was sent, but not what. The encryption includes a lattice part, made to hold against future quantum computers too.</td></tr>
+    <tr class="y"><td>breaks into your hub</td><td>They cannot read or change a value. They can block or delay new ones.</td></tr>
+    <tr class="y"><td>copies your vault file</td><td>They cannot open it without the key in your keychain.</td></tr>
+    <tr class="n"><td>uses your computer while it is unlocked</td><td>They can do what you can do.</td></tr>
+    <tr class="n"><td>is an administrator of a cluster</td><td>They can read that cluster's secrets, as with every tool that writes Kubernetes Secrets.</td></tr>
+  </tbody></table>
+  <p class="warn"><strong>No outside expert has reviewed onceenv yet.</strong> Until one has, use it with test secrets only. The <a href="https://github.com/Abhishek-Punhani/onceenv/blob/main/THREAT_MODEL.md">threat model</a> lists every known limit.</p>
+</div></section>
+
+<section id="install"><div class="wrap">
+  <div class="head"><span class="tag">Install</span><h2>One line, then your first project</h2><p>The same command works on macOS and Linux. It installs for you alone and never asks for a password.</p></div>
+  <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Abhishek-Punhani/onceenv/main/install.sh | sh</code><button class="btn" type="button">Copy</button></div>
+  <ol class="steps">
+    <li><b>1</b><h3>Run the command</h3><p>There is no release yet, so it builds onceenv from the source. That takes a few minutes the first time.</p></li>
+    <li><b>2</b><h3>Add a project</h3><p>Open onceenv from your apps, or type <code>onceenv app</code>. Choose a project's folder and take in its .env files.</p></li>
+    <li><b>3</b><h3>Start your program</h3><p>In that folder, type <code>onceenv run -- npm start</code>. Your program finds its variables as before.</p></li>
+  </ol>
+</div></section>
+
+<section id="faq"><div class="wrap">
+  <div class="head"><span class="tag">Questions</span><h2>Good to know</h2></div>
+  <div class="faq">
+    <details open><summary>How does my program get the secrets?</summary><p>Every program gets a list of names and values when it starts: its environment. onceenv run opens the vault, fills that list in memory and starts your program with it. No .env file is written.</p></details>
+    <details><summary>Do I need a server or an account?</summary><p>No. On one computer, and for sharing through git, there is no server at all. You only need the hub for clusters and deployed programs, and you run it yourself.</p></details>
+    <details><summary>Can bad software on my computer read my secrets?</summary><p>Yes, if it runs as you. Your programs receive the values, and other programs of yours can look at them. onceenv protects against files that leak, not against that.</p></details>
+    <details><summary>What if I lose my computer?</summary><p>Make a backup in the app: one encrypted file with a passphrase. Without a backup the vault is gone, and nobody can bring it back.</p></details>
+    <details><summary>Does it work on Windows?</summary><p>The code builds there and some of its tests run there, but nobody has used it on Windows yet.</p></details>
+    <details><summary>How do I remove it?</summary><p>Run the install command again, ending in <code>sh -s -- --uninstall</code> instead of <code>sh</code>. Your vault stays, and the script says where.</p></details>
+  </div>
+</div></section>
+
+<section><div class="wrap"><div class="cta">
+  <h2>Delete your last .env file.</h2><p>Try it with invented secrets, read the code, or tell us what broke on your Linux desktop.</p>
+  <div><a class="btn pill" href="#install">Install</a><a class="btn ghost" href="https://github.com/Abhishek-Punhani/onceenv">View on GitHub</a><a class="btn ghost" href="https://github.com/Abhishek-Punhani/onceenv/issues">Report a problem</a></div>
+</div></div></section>
+</main>
+
+<footer><div class="wrap">
+  <p>onceenv is open source under the MIT License.</p>
+  <p>Stripe and Kubernetes are trademarks of their owners, who have nothing to do with this project.</p>
+</div></footer>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+
+// The hero: one change, then every place has it.
+const places = [...$("once").querySelectorAll(".places span")], dots = $("once").querySelector(".dots");
+const mark = (n) => places.forEach((p, i) => { p.classList.toggle("new", i < n); p.lastElementChild.textContent = i < n ? "new value" : "up to date"; });
+if (matchMedia("(prefers-reduced-motion:reduce)").matches) mark(4);
+else {
+  let t = 0;
+  mark(2);
+  setInterval(() => {
+    if (document.hidden) return;
+    t = (t + 1) % 13;
+    dots.textContent = t >= 8 && t < 10 ? "••••" : t === 10 ? "••••••" : "••••••••";
+    mark(t >= 8 ? 0 : t);
+  }, 520);
+}
+
+// Try it: the same rules as in the app.
+const draw = () => {
+  const pw = $("pw").value, own = $("own").checked, show = (v) => $("hide").checked ? "••••••••" : v || "(empty)";
+  const file = (title, ...parts) => {
+    const f = document.createElement("div"), b = document.createElement("b"), c = document.createElement("code");
+    f.className = "file"; b.textContent = title;
+    for (const p of parts) { const x = document.createElement(typeof p === "string" ? "span" : "mark"); x.textContent = typeof p === "string" ? p : p[0]; c.append(x); }
+    f.append(b, c); return f;
+  };
+  $("files").replaceChildren(
+    file("shop / api", "DB_PASSWORD=", [show(pw)]),
+    file("blog", "DB_PASSWORD=", own ? show("green-field-7") : [show(pw)]),
+    file("shop / web, a template", "DATABASE_URL=postgres://shop:", [show(encodeURIComponent(pw))], "@db/shop"),
+    file("cluster eu, a Kubernetes Secret", "DB_PASSWORD: ", [show(pw)]));
+};
+for (const id of ["pw", "own", "hide"]) $(id).addEventListener("input", draw);
+draw();
+
+for (const b of document.querySelectorAll(".cmd button")) b.addEventListener("click", async () => {
+  const code = b.previousElementSibling;
+  try { await navigator.clipboard.writeText(code.textContent); b.textContent = "Copied"; }
+  catch { getSelection().selectAllChildren(code); b.textContent = "Selected"; }
+  setTimeout(() => { b.textContent = "Copy"; }, 1800);
+});
+}
+</script>
+</body>
+</html>
