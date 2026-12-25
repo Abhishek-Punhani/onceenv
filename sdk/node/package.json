@@ -1,0 +1,11 @@
+{
+  "name": "@onceenv/sdk",
+  "version": "0.1.0",
+  "description": "Take a program's secrets from a onceenv hub, and follow their changes",
+  "license": "MIT",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": ["index.js", "index.d.ts", "messages.json"],
+  "engines": { "node": ">=20" },
+  "dependencies": { "protobufjs": "^7.4.0" }
+}

@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "onceenv-sdk"
+version = "0.1.0"
+description = "Take a program's secrets from a onceenv hub, and follow their changes"
+license = "MIT"
+requires-python = ">=3.9"
+dependencies = ["protobuf>=5"]
+
+[tool.setuptools]
+packages = ["onceenv_sdk"]

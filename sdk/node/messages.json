@@ -1,0 +1,130 @@
+{
+ "nested": {
+  "onceenv": {
+   "nested": {
+    "v1": {
+     "options": {
+      "go_package": "github.com/Abhishek-Punhani/onceenv/internal/pb"
+     },
+     "nested": {
+      "SdkRequest": {
+       "oneofs": {
+        "kind": {
+         "oneof": [
+          "load",
+          "watch"
+         ]
+        }
+       },
+       "fields": {
+        "load": {
+         "type": "LoadRequest",
+         "id": 1
+        },
+        "watch": {
+         "type": "WatchRequest",
+         "id": 2
+        }
+       }
+      },
+      "LoadRequest": {
+       "fields": {
+        "options": {
+         "type": "SdkOptions",
+         "id": 1
+        }
+       }
+      },
+      "WatchRequest": {
+       "fields": {
+        "options": {
+         "type": "SdkOptions",
+         "id": 1
+        }
+       }
+      },
+      "SdkOptions": {
+       "fields": {
+        "connect": {
+         "type": "string",
+         "id": 1
+        },
+        "cacheDir": {
+         "type": "string",
+         "id": 2
+        },
+        "cacheMaxAgeSeconds": {
+         "type": "uint32",
+         "id": 3
+        },
+        "timeoutSeconds": {
+         "type": "uint32",
+         "id": 4
+        }
+       }
+      },
+      "SdkResponse": {
+       "oneofs": {
+        "kind": {
+         "oneof": [
+          "values",
+          "error",
+          "warning"
+         ]
+        }
+       },
+       "fields": {
+        "values": {
+         "type": "Values",
+         "id": 1
+        },
+        "error": {
+         "type": "SdkError",
+         "id": 2
+        },
+        "warning": {
+         "type": "string",
+         "id": 3
+        }
+       }
+      },
+      "Values": {
+       "fields": {
+        "values": {
+         "keyType": "string",
+         "type": "string",
+         "id": 1
+        },
+        "versions": {
+         "keyType": "string",
+         "type": "uint32",
+         "id": 2
+        },
+        "head": {
+         "type": "int64",
+         "id": 3
+        },
+        "cachedSeconds": {
+         "type": "uint32",
+         "id": 4
+        }
+       }
+      },
+      "SdkError": {
+       "fields": {
+        "message": {
+         "type": "string",
+         "id": 1
+        },
+        "retryable": {
+         "type": "bool",
+         "id": 2
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}
