@@ -1,0 +1,19 @@
+name: Something is broken
+description: It did not do what it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Do not paste real secrets**, also not in screenshots. For a security weakness, use Security > Report a vulnerability instead."
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: What you did, what you expected, and the message you saw }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version, description: What `onceenv version` prints }
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes: { label: Your system, placeholder: "Debian 13 with GNOME, or macOS 26" }
+    validations: { required: true }

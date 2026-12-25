@@ -1,0 +1,102 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "17 5 * * 1" }] # new advisories arrive without a commit
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: go vet ./...
+      - run: go test -race -timeout 10m ./...
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: go vet ./...
+      # The other tests use sh, curl and Unix file modes.
+      - run: go test ./internal/team ./internal/identity ./internal/ui ./internal/broker
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: only-for-this-test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: go test -run TestPostgres -v ./internal/broker
+        env: { ONCEENV_TEST_PG: "postgres://postgres:only-for-this-test@127.0.0.1:5432/postgres?sslmode=disable" } # onceenv:allow
+
+  sdks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: python3 -m venv /tmp/py && /tmp/py/bin/pip install "protobuf>=5"
+      - run: npm ci --ignore-scripts --prefix sdk/node
+      - run: go test -v ./sdk
+        env: { ONCEENV_TEST_SDKS: "1", ONCEENV_TEST_PYTHON: /tmp/py/bin/python }
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: test -z "$(gofmt -l .)"
+      - run: go mod tidy -diff && go mod verify
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - run: ONCEENV_SCAN_PATTERNS_ONLY=1 go run ./cmd/onceenv scan
+      - run: go test -run xxx -fuzz FuzzScrubber -fuzztime 60s ./internal/broker
+      - run: go test -run xxx -fuzz FuzzRequest -fuzztime 60s ./internal/server
+      - run: go test -run xxx -fuzz FuzzFrame -fuzztime 60s ./internal/remote
+      - run: go test -run xxx -fuzz FuzzApply -fuzztime 60s ./internal/remote
+      - run: go test -run xxx -fuzz FuzzParseDotenv -fuzztime 30s ./internal/project
+      - name: The release builds, twice the same
+        run: |
+          go run ./tools/release -version 0.0.0 -out "$RUNNER_TEMP/a"
+          cp -R . "$RUNNER_TEMP/copy" && cd "$RUNNER_TEMP/copy" && go run ./tools/release -version 0.0.0 -out "$RUNNER_TEMP/b"
+          cmp "$RUNNER_TEMP/a/github/SHA256SUMS" "$RUNNER_TEMP/b/github/SHA256SUMS"
+      - run: sudo apt-get install -y zsh && examples/install/e2e.sh "$RUNNER_TEMP/a"
+      - run: examples/install/source.sh
+
+  # What install.sh does while there is no release, on systems without Go.
+  install:
+    strategy:
+      fail-fast: false
+      matrix: { image: ["debian:13", "ubuntu:24.04", "fedora:latest"] }
+    runs-on: ubuntu-latest
+    env: { IMAGE: "${{ matrix.image }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Install as a normal user, use it, remove it
+        run: |
+          mkdir /tmp/web && git archive --prefix=onceenv-main/ -o /tmp/web/main.tar.gz HEAD && cp install.sh /tmp/web/
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory /tmp/web & sleep 1
+          docker run --rm --network host -v "$PWD/examples/install/user.sh:/user.sh:ro" "$IMAGE" sh -euc '
+            if command -v apt-get >/dev/null; then apt-get update -q >/dev/null; apt-get install -qy curl ca-certificates >/dev/null; else dnf install -qy tar gzip >/dev/null; fi
+            useradd -m -s /bin/bash me; exec su me -c "sh /user.sh http://127.0.0.1:8000"'
