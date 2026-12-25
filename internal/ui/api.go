@@ -793,7 +793,7 @@ func envFiles(dir string, c *project.Config) ([]envFile, map[string][]project.Pa
 			if !isEnv(e) {
 				continue
 			}
-			f := envFile{File: filepath.Join(where[svc], n), Service: svc, New: more[svc] != "", Keys: []string{}}
+			f := envFile{File: filepath.ToSlash(filepath.Join(where[svc], n)), Service: svc, New: more[svc] != "", Keys: []string{}}
 			f.Env, _ = envOf(n)
 			if i, err := e.Info(); err != nil || i.Size() > 1<<20 {
 				f.Error = "it is too large"

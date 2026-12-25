@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -128,10 +129,10 @@ func TestOnlyKnownDirectories(t *testing.T) {
 	tok := login(t, s, code)
 	other := t.TempDir()
 	os.WriteFile(filepath.Join(other, project.ConfigName), []byte("project=\"other\"\n"), 0o644)
-	if w := post(s, "/api/declare", tok, `{"Dir":"`+other+`","Names":["A"]}`, nil); w.Code < 400 {
+	if w := post(s, "/api/declare", tok, `{"Dir":`+strconv.Quote(other)+`,"Names":["A"]}`, nil); w.Code < 400 {
 		t.Error("opened a directory the vault does not know")
 	}
-	if w := post(s, "/api/declare", tok, `{"Dir":"`+s.Here.Root+`","Names":["stripe"]}`, nil); w.Code != 200 {
+	if w := post(s, "/api/declare", tok, `{"Dir":`+strconv.Quote(s.Here.Root)+`,"Names":["stripe"]}`, nil); w.Code != 200 {
 		t.Error(w.Body)
 	}
 }
