@@ -7,5 +7,5 @@
   "types": "index.d.ts",
   "files": ["index.js", "index.d.ts", "messages.json"],
   "engines": { "node": ">=20" },
-  "dependencies": { "protobufjs": "^7.4.0" }
+  "dependencies": { "protobufjs": "^8.8.1" }
 }
