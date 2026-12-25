@@ -1,0 +1,8 @@
+.git
+dist
+onceenv
+onceenv-server
+**/.env*
+**/*.token
+**/node_modules
+.onceenv-test.*
