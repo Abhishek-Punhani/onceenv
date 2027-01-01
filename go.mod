@@ -6,7 +6,7 @@ require (
 	filippo.io/age v1.4.0
 	github.com/BurntSushi/toml v1.6.0
 	github.com/gofrs/flock v0.13.2
-	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/crypto v0.62.0
 	golang.org/x/term v0.49.0
